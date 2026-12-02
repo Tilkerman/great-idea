@@ -34,6 +34,15 @@ function task(id, ymd, hour, extra = {}) {
   };
 }
 
+test('copy week skips repeating series', () => {
+  const clip = copyWeekClipboard([
+    task('a', '2026-11-16', 9, { title: 'Once' }),
+    task('b', '2026-11-17', 10, { title: 'Gym', repeatSeriesId: 's1', repeatWeekdays: [1, 2, 3] }),
+  ], new Date(2026, 10, 16), 1);
+  assert.equal(clip.items.length, 1);
+  assert.equal(clip.items[0].title, 'Once');
+});
+
 test('copy week stores sourceWeekStart', () => {
   const clip = copyWeekClipboard([task('a', '2026-11-16', 9)], new Date(2026, 10, 16), 1);
   assert.equal(clip.kind, 'week');

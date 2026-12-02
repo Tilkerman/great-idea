@@ -3,9 +3,37 @@ import { tLocale } from '../i18n/catalog';
 import { newTaskId } from './id';
 import { formatWeekHeaderTitle, getWeekDays, getWeekStart, localDateFromYmd, toLocalDateString } from './date';
 import { MAX_TASKS_PER_HOUR, rebalanceHourTasks } from './hourSlot';
+import { taskBelongsToRepeat } from './taskRepeat';
 
 function isCopyable(task: Task) {
-  return task.status !== 'completed';
+  return task.status !== 'completed' && !taskBelongsToRepeat(task);
+}
+
+function slotKey(task: Task) {
+  const start = new Date(task.startAt);
+  return `${toLocalDateString(start)}-${start.getHours()}`;
+}
+
+/** Keep repeating cards; only fill leftover room in the hour. */
+export function keepRepeatsWhenPasting(existing: Task[], incoming: Task[]): {
+  keep: Task[];
+  incoming: Task[];
+} {
+  const keep = existing.filter(taskBelongsToRepeat);
+  const used = new Map<string, number>();
+  for (const task of keep) {
+    const key = slotKey(task);
+    used.set(key, (used.get(key) ?? 0) + 1);
+  }
+  const next: Task[] = [];
+  for (const task of incoming) {
+    const key = slotKey(task);
+    const n = used.get(key) ?? 0;
+    if (n >= MAX_TASKS_PER_HOUR) continue;
+    used.set(key, n + 1);
+    next.push(task);
+  }
+  return { keep, incoming: next };
 }
 
 function toItem(task: Task, dayOffset: number): GridClipItem {

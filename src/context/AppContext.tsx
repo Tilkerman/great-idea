@@ -30,11 +30,12 @@ import {
   rebalanceHourTasks,
 } from '../utils/hourSlot';
 import { getWeekDays, isLockedCreateDay, toLocalDateString } from '../utils/date';
-import { planRepeatSeries } from '../utils/taskRepeat';
+import { planRepeatSeries, taskBelongsToRepeat } from '../utils/taskRepeat';
 import {
   buildPastedTasks,
   idsInDay,
   idsInHour,
+  keepRepeatsWhenPasting,
 } from '../utils/gridClipboard';
 import { buildThreeWeekDemoTasks } from '../data/seedTasks';
 import { WEEK_ZOOM_MAX, WEEK_ZOOM_MIN } from '../constants/weekZoom';
@@ -548,13 +549,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const days = getWeekDays(target.focusDate, weekStartsOn);
         const liveDates = new Set(days.filter((d) => !isLockedCreateDay(d)).map(toLocalDateString));
         if (liveDates.size === 0) return false;
-        const incoming = buildPastedTasks(
+        const drafted = buildPastedTasks(
           gridClipboard,
           { kind: 'week', focusDate: target.focusDate, weekStartsOn },
         ).filter((task) => liveDates.has(toLocalDateString(new Date(task.startAt))));
-        if (incoming.length === 0) return false;
         const all = await getAllTasks();
-        const removeRows = all.filter((task) => liveDates.has(toLocalDateString(new Date(task.startAt))));
+        const onLive = all.filter((task) => liveDates.has(toLocalDateString(new Date(task.startAt))));
+        const { incoming } = keepRepeatsWhenPasting(onLive, drafted);
+        const removeRows = onLive.filter((task) => !taskBelongsToRepeat(task));
+        if (incoming.length === 0 && removeRows.length === 0) return false;
         const removeIds = removeRows.map((task) => task.id);
         for (const row of removeRows) await afterTaskDeleted(row);
         await deleteTasks(removeIds);
@@ -564,13 +567,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return true;
       }
       if (isLockedCreateDay(target.day)) return false;
-      const incoming = buildPastedTasks(gridClipboard, { ...target, weekStartsOn });
-      if (incoming.length === 0) return false;
+      const drafted = buildPastedTasks(gridClipboard, { ...target, weekStartsOn });
       const all = await getAllTasks();
-      const removeIds = target.kind === 'day'
+      const removeIdsRaw = target.kind === 'day'
         ? idsInDay(all, target.day)
         : idsInHour(all, target.day, target.hour);
-      const removeRows = all.filter((task) => removeIds.includes(task.id));
+      const onTarget = all.filter((task) => removeIdsRaw.includes(task.id));
+      const { incoming } = keepRepeatsWhenPasting(onTarget, drafted);
+      const removeRows = onTarget.filter((task) => !taskBelongsToRepeat(task));
+      if (incoming.length === 0 && removeRows.length === 0) return false;
+      const removeIds = removeRows.map((task) => task.id);
       for (const row of removeRows) await afterTaskDeleted(row);
       await deleteTasks(removeIds);
       await saveTasks(incoming);

@@ -315,7 +315,7 @@ export function WeekView({
         return;
       }
     }
-    if (count === 0) {
+    if (target.kind !== 'week' && count === 0) {
       void runPaste(target);
       return;
     }
@@ -717,9 +717,13 @@ export function WeekView({
 
       {pendingPaste && (
         <ConfirmDialog
-          title={t('replaceTitle')}
-          message={t('replaceMsg', { scope: overwriteScope, n: overwriteCount, word: taskWord(overwriteCount) })}
-          confirmLabel={t('replace')}
+          title={pendingPaste.kind === 'week' ? t('pasteWeekWarnTitle') : t('replaceTitle')}
+          message={
+            pendingPaste.kind === 'week'
+              ? t('pasteWeekWarnMsg')
+              : t('replaceMsg', { scope: overwriteScope, n: overwriteCount, word: taskWord(overwriteCount) })
+          }
+          confirmLabel={pendingPaste.kind === 'week' ? t('pasteWeekWarnConfirm') : t('replace')}
           cancelLabel={t('cancel')}
           confirmTone="primary"
           onCancel={() => setPendingPaste(null)}

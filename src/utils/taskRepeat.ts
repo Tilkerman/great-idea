@@ -24,6 +24,11 @@ export function isRepeatOn(days: number[] | null | undefined): boolean {
   return normalizeRepeatWeekdays(days).length > 0;
 }
 
+/** Серия уже стоит в сетке — вставка недели/дня её не затирает и не копирует. */
+export function taskBelongsToRepeat(task: Task): boolean {
+  return Boolean(task.repeatSeriesId) || isRepeatOn(task.repeatWeekdays);
+}
+
 export function toggleRepeatWeekday(days: number[], weekday: number): number[] {
   const next = normalizeRepeatWeekdays(days);
   return next.includes(weekday)
