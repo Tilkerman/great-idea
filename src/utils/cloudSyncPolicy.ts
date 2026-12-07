@@ -1,4 +1,5 @@
 import type { Task } from '../types';
+import { collapseHourTitleClones } from './dedupeHourClones';
 
 export type CloudBootstrapAction = 'apply-remote' | 'push-local' | 'merge-and-push' | 'idle';
 
@@ -78,5 +79,5 @@ export function mergeById<T extends { id: string; updatedAt?: string; createdAt?
 }
 
 export function mergeTaskSnapshots(remote: Task[], local: Task[]): Task[] {
-  return mergeById(remote, local);
+  return collapseHourTitleClones(mergeById(remote, local)).tasks;
 }

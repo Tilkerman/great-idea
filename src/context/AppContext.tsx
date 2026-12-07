@@ -41,6 +41,8 @@ import { buildThreeWeekDemoTasks } from '../data/seedTasks';
 import { WEEK_ZOOM_MAX, WEEK_ZOOM_MIN } from '../constants/weekZoom';
 import { afterTaskDeleted, afterTaskWritten } from '../utils/wishTaskBridge';
 import { notifyCalendarCloudDirty } from '../hooks/useCalendarCloudAutoSync';
+import { collapseHourTitleClones } from '../utils/dedupeHourClones';
+import { markCloudDataDirty } from '../utils/cloudSyncPending';
 import { fetchCloudSession, isCloudAccountEnabled } from '../utils/accountApi';
 import {
   markLocaleChosen,
@@ -267,12 +269,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setSettingsState(s);
       await refreshTasks();
       const savedSession = localStorage.getItem(SESSION_KEY);
+      let parsedSession: UserSession | null = null;
       if (savedSession) {
         try {
-          setSession(JSON.parse(savedSession) as UserSession);
+          parsedSession = JSON.parse(savedSession) as UserSession;
+          setSession(parsedSession);
         } catch {
           /* ignore */
         }
+      }
+      const collapsed = collapseHourTitleClones(await getAllTasks());
+      if (collapsed.removedIds.length > 0) {
+        await replaceAllTasks(collapsed.tasks);
+        await refreshTasks();
+        if (parsedSession?.email) markCloudDataDirty('calendar', parsedSession.email);
+        notifyCalendarCloudDirty();
       }
       // Decide calendar vs tour from localStorage BEFORE waiting on the API.
       // cloudFetch tries several hosts × 8s; a dead VPS used to outrun the

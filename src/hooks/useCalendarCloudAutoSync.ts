@@ -12,6 +12,7 @@ import {
   writeCloudDataOwner,
 } from '../utils/cloudSyncPending';
 import { canPushLocalSnapshot, decideCloudBootstrap, mergeTaskSnapshots } from '../utils/cloudSyncPolicy';
+import { collapseHourTitleClones } from '../utils/dedupeHourClones';
 import {
   pullCalendarFromCloud,
   pushCalendarToCloud,
@@ -50,7 +51,7 @@ export function useCalendarCloudAutoSync(session: UserSession, refreshTasks: () 
   const applyRemoteSnapshot = useCallback(async (revision: number, snapshot: Task[]) => {
     const apply = replaceQueue.current.then(async () => {
       if (!isCurrentAccount()) return;
-      await replaceAllTasks(snapshot);
+      await replaceAllTasks(collapseHourTitleClones(snapshot).tasks);
       if (!isCurrentAccount()) return;
       writeCalendarSyncRevision(revision, accountEmail);
       writeCloudDataOwner('calendar', accountEmail);
@@ -73,7 +74,8 @@ export function useCalendarCloudAutoSync(session: UserSession, refreshTasks: () 
     if (!canPushLocalSnapshot(accountEmail, readCloudDataOwner('calendar'), peekPendingCalendarUpload(accountEmail))) {
       return;
     }
-    let result = await pushCalendarToCloud(snapshot, baseRevision);
+    const cleaned = collapseHourTitleClones(snapshot).tasks;
+    let result = await pushCalendarToCloud(cleaned, baseRevision);
     if (!isCurrentAccount()) return;
     if ('conflict' in result && result.conflict) {
       const merged = mergeTaskSnapshots(result.snapshot, await getAllTasks());
