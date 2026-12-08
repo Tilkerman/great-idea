@@ -6,6 +6,32 @@ import './DesireForm.css';
 import { useI18n } from '../../i18n';
 import Header from '../Header/Header';
 
+const STEP_HOLD_MS = 240;
+const STEP_SCROLL_CANCEL_PX = 12;
+
+type StepDrag = {
+  id: string;
+  startY: number;
+  pointerId: number;
+  armed: boolean;
+  holdTimer: number;
+  row: HTMLElement;
+  onMove: (ev: PointerEvent) => void;
+  onUp: () => void;
+  onScroll: () => void;
+};
+
+function placeActionItem(items: ActionItem[], id: string, insertAt: number): ActionItem[] {
+  const from = items.findIndex((it) => it.id === id);
+  if (from < 0) return items;
+  const without = items.filter((it) => it.id !== id);
+  const to = Math.max(0, Math.min(insertAt, without.length));
+  if (from === to) return items;
+  const next = [...without];
+  next.splice(to, 0, items[from]);
+  return next.map((it, i) => ({ ...it, order: i }));
+}
+
 interface DesireFormProps {
   onSave: (desireId?: string) => void;
   initialDesire?: Desire;
@@ -36,6 +62,9 @@ export default function DesireForm({ onSave, initialDesire, onBack, presetArea }
   const [newActionItemText, setNewActionItemText] = useState('');
   const [editingActionItemId, setEditingActionItemId] = useState<string | null>(null);
   const [editingActionItemText, setEditingActionItemText] = useState('');
+  const [draggingStepId, setDraggingStepId] = useState<string | null>(null);
+  const actionListRef = useRef<HTMLDivElement>(null);
+  const stepDragRef = useRef<StepDrag | null>(null);
 
   // Загружаем шаги при редактировании существующего желания
   useEffect(() => {
@@ -172,6 +201,108 @@ export default function DesireForm({ onSave, initialDesire, onBack, presetArea }
   const handleDeleteActionItem = (id: string) => {
     setActionItems(actionItems.filter((it) => it.id !== id).map((it, index) => ({ ...it, order: index })));
   };
+
+  const clearStepDrag = () => {
+    const drag = stepDragRef.current;
+    if (drag) {
+      window.clearTimeout(drag.holdTimer);
+      window.removeEventListener('pointermove', drag.onMove);
+      window.removeEventListener('pointerup', drag.onUp);
+      window.removeEventListener('pointercancel', drag.onUp);
+      window.removeEventListener('scroll', drag.onScroll, true);
+      if (drag.armed) {
+        try {
+          drag.row.releasePointerCapture(drag.pointerId);
+        } catch {
+          /* already released */
+        }
+      }
+    }
+    stepDragRef.current = null;
+    setDraggingStepId(null);
+  };
+
+  const insertIndexFromY = (clientY: number, excludeId: string) => {
+    const list = actionListRef.current;
+    if (!list) return 0;
+    const others = Array.from(list.querySelectorAll<HTMLElement>('.action-item-row')).filter(
+      (row) => row.dataset.itemId !== excludeId
+    );
+    for (let i = 0; i < others.length; i++) {
+      const rect = others[i].getBoundingClientRect();
+      if (clientY < rect.top + rect.height / 2) return i;
+    }
+    return others.length;
+  };
+
+  const handleStepPointerDown = (e: React.PointerEvent<HTMLDivElement>, itemId: string) => {
+    if (editingActionItemId || actionItems.length < 2) return;
+    const target = e.target as HTMLElement;
+    if (target.closest('button, input')) return;
+
+    clearStepDrag();
+
+    const row = e.currentTarget;
+    const pointerId = e.pointerId;
+    const onMove = (ev: PointerEvent) => {
+      const drag = stepDragRef.current;
+      if (!drag || drag.pointerId !== ev.pointerId) return;
+      if (!drag.armed) {
+        if (Math.abs(ev.clientY - drag.startY) > STEP_SCROLL_CANCEL_PX) {
+          clearStepDrag();
+        }
+        return;
+      }
+      setActionItems((prev) => placeActionItem(prev, drag.id, insertIndexFromY(ev.clientY, drag.id)));
+    };
+    const onUp = () => clearStepDrag();
+    const onScroll = () => {
+      if (!stepDragRef.current?.armed) clearStepDrag();
+    };
+
+    stepDragRef.current = {
+      id: itemId,
+      startY: e.clientY,
+      pointerId,
+      armed: false,
+      row,
+      onMove,
+      onUp,
+      onScroll,
+      holdTimer: window.setTimeout(() => {
+        const drag = stepDragRef.current;
+        if (!drag || drag.id !== itemId) return;
+        drag.armed = true;
+        setDraggingStepId(itemId);
+        try {
+          row.setPointerCapture(pointerId);
+        } catch {
+          /* Safari may already capture */
+        }
+        try {
+          navigator.vibrate?.(12);
+        } catch {
+          /* desktop */
+        }
+      }, STEP_HOLD_MS),
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    window.addEventListener('scroll', onScroll, true);
+  };
+
+  useEffect(() => {
+    if (!draggingStepId) return;
+    const preventScroll = (event: TouchEvent) => event.preventDefault();
+    document.addEventListener('touchmove', preventScroll, { passive: false });
+    return () => document.removeEventListener('touchmove', preventScroll);
+  }, [draggingStepId]);
+
+  useEffect(() => () => {
+    clearStepDrag();
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -350,9 +481,23 @@ export default function DesireForm({ onSave, initialDesire, onBack, presetArea }
           
           {/* Список существующих шагов */}
           {actionItems.length > 0 && (
-            <div className="action-items-list">
+            <div
+              ref={actionListRef}
+              className={`action-items-list${draggingStepId ? ' is-sorting' : ''}`}
+            >
               {actionItems.map((item) => (
-                <div key={item.id} className="action-item-row">
+                <div
+                  key={item.id}
+                  data-item-id={item.id}
+                  className={[
+                    'action-item-row',
+                    actionItems.length > 1 && !editingActionItemId ? 'is-sortable' : '',
+                    draggingStepId === item.id ? 'is-dragging' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                  onPointerDown={(e) => handleStepPointerDown(e, item.id)}
+                >
                   {editingActionItemId === item.id ? (
                     <>
                       <input
@@ -373,6 +518,7 @@ export default function DesireForm({ onSave, initialDesire, onBack, presetArea }
                       <button
                         type="button"
                         className="action-item-save-btn"
+                        onPointerDown={(e) => e.stopPropagation()}
                         onClick={() => handleSaveActionItem(item.id)}
                         title={t('common.save')}
                       >
@@ -381,6 +527,7 @@ export default function DesireForm({ onSave, initialDesire, onBack, presetArea }
                       <button
                         type="button"
                         className="action-item-cancel-btn"
+                        onPointerDown={(e) => e.stopPropagation()}
                         onClick={() => {
                           setEditingActionItemId(null);
                           setEditingActionItemText('');
@@ -396,6 +543,7 @@ export default function DesireForm({ onSave, initialDesire, onBack, presetArea }
                       <button
                         type="button"
                         className="action-item-edit-btn"
+                        onPointerDown={(e) => e.stopPropagation()}
                         onClick={() => handleEditActionItem(item.id)}
                         title={t('common.edit')}
                       >
@@ -404,6 +552,7 @@ export default function DesireForm({ onSave, initialDesire, onBack, presetArea }
                       <button
                         type="button"
                         className="action-item-delete-btn"
+                        onPointerDown={(e) => e.stopPropagation()}
                         onClick={() => handleDeleteActionItem(item.id)}
                         title={t('common.delete')}
                       >

@@ -367,6 +367,35 @@
   border-radius: 0;
 }
 
+.action-item-row.is-sortable {
+  touch-action: pan-y;
+  cursor: grab;
+}
+
+.action-item-row.is-sortable .action-item-text {
+  cursor: grab;
+}
+
+.action-items-list.is-sorting {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.action-item-row.is-dragging {
+  position: relative;
+  z-index: 2;
+  cursor: grabbing;
+  border-radius: 8px;
+  background: var(--surface, #fff);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+  border-bottom-color: transparent;
+}
+
+.action-item-row.is-dragging .action-item-text {
+  cursor: grabbing;
+}
+
 .action-item-text {
   flex: 1;
   color: var(--text-primary);

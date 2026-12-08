@@ -167,28 +167,9 @@
   min-width: 0;
   max-width: 100%;
   box-sizing: border-box;
-  text-align: start;
   direction: ltr;
   -webkit-appearance: none;
   appearance: none;
-}
-
-.task-sheet__when input[type='date']::-webkit-datetime-edit,
-.task-sheet__when input[type='date']::-webkit-date-and-time-value {
-  min-width: 0;
-  max-width: 100%;
-  text-align: start;
-}
-
-.task-sheet__when input[type='date']::-webkit-datetime-edit-fields-wrapper {
-  text-align: start;
-  justify-content: flex-start;
-  width: 100%;
-}
-
-.task-sheet__when input[type='date']::-webkit-calendar-picker-indicator {
-  margin-left: auto;
-  margin-right: 0;
 }
 
 .task-sheet__when .select-wrap--compact {

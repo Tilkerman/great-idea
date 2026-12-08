@@ -1,0 +1,209 @@
+.tili-date {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+
+.tili-date__field {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+  height: 44px;
+  padding: 0 12px;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-primary);
+  font-size: 16px;
+  font-weight: 500;
+  font-family: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+
+.tili-date__field--empty {
+  color: var(--text-secondary);
+}
+
+.tili-date__field[aria-expanded='true'] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.tili-date__cal {
+  margin-top: 8px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.tili-date__nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 8px 8px;
+}
+
+.tili-date__month {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text-primary);
+  text-align: center;
+}
+
+.tili-date__nav-btn {
+  width: 36px;
+  height: 36px;
+  border: none;
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--text-primary);
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.tili-date__nav-btn:hover {
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface-2));
+}
+
+.tili-date__weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+}
+
+.tili-date__weekday {
+  padding: 8px 2px;
+  text-align: center;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: var(--text-secondary);
+}
+
+.tili-date__grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+}
+
+.tili-date__day {
+  min-height: 40px;
+  border: none;
+  border-right: 1px solid var(--grid);
+  border-bottom: 1px solid var(--grid);
+  background: var(--surface);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.tili-date__day:nth-child(7n) {
+  border-right: none;
+}
+
+.tili-date__day:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+}
+
+.tili-date__day--outside {
+  color: var(--text-secondary);
+  background: var(--bg);
+}
+
+.tili-date__day--today:not(.tili-date__day--selected) {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.tili-date__day--selected {
+  background: var(--accent);
+  color: var(--accent-on);
+}
+
+.tili-date__day:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.tili-date__today {
+  display: block;
+  width: calc(100% - 16px);
+  margin: 10px 8px 12px;
+  border: none;
+  background: var(--surface-2);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 700;
+  padding: 8px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.tili-date__today:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface-2));
+}
+
+.tili-date__today:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.task-sheet__date-wrap--native {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+
+.tili-date__native {
+  text-align: center;
+  text-align-last: center;
+  font-variant-numeric: tabular-nums;
+  line-height: 44px;
+}
+
+.tili-date__native::-webkit-datetime-edit,
+.tili-date__native::-webkit-date-and-time-value {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+  line-height: 44px;
+  text-align: center;
+  padding: 0;
+}
+
+.tili-date__native::-webkit-datetime-edit-fields-wrapper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+}
+
+.tili-date__native::-webkit-datetime-edit-year-field,
+.tili-date__native::-webkit-datetime-edit-month-field,
+.tili-date__native::-webkit-datetime-edit-day-field,
+.tili-date__native::-webkit-datetime-edit-text {
+  padding: 0 1px;
+  font-size: 16px;
+  line-height: 44px;
+}
+
+.tili-date__native::-webkit-calendar-picker-indicator {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  cursor: pointer;
+}

@@ -13,6 +13,7 @@ import {
   MAX_TASKS_PER_HOUR,
 } from '../../utils/hourSlot';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { TiliDateField } from './TiliDateField';
 import {
   markFirstReminderHintSeen,
   shouldShowFirstReminderHint,
@@ -394,18 +395,15 @@ export function TaskSheet() {
           <div className="task-sheet__when">
             <label className="task-sheet__field task-sheet__field--inline">
               {t('sheetDate')}
-              <span className="task-sheet__date-wrap">
-                <input
-                  type="date"
-                  className="task-sheet__select"
-                  min={slotDate && slotDate < todayStr ? slotDate : todayStr}
-                  value={slotDate}
-                  onChange={(e) => {
-                    setSlotDate(e.target.value);
-                    setError('');
-                  }}
-                />
-              </span>
+              <TiliDateField
+                native={!isDesktopLayout}
+                min={slotDate && slotDate < todayStr ? slotDate : todayStr}
+                value={slotDate}
+                onChange={(next) => {
+                  setSlotDate(next);
+                  setError('');
+                }}
+              />
             </label>
             <label className="task-sheet__field task-sheet__field--inline">
               {t('sheetHour')}
