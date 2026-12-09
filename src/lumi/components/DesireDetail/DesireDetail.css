@@ -1,3 +1,13 @@
+/* Focusing the note must scroll the detail body, not its clipping ancestors.
+   Unlike overflow:hidden, clip does not create an extra scroll container. */
+#root:has(.desire-detail-screen),
+.app-viewport:has(.desire-detail-screen),
+.app-shell--lumi:has(.desire-detail-screen),
+.app-shell--lumi > .app-shell__main:has(.desire-detail-screen),
+.lumi-root:has(.desire-detail-screen) {
+  overflow: clip;
+}
+
 .desire-detail-screen {
   position: relative;
   display: flex;
@@ -9,6 +19,8 @@
 
 .desire-detail-screen > .settings-topbar {
   flex-shrink: 0;
+  position: relative;
+  top: var(--desire-header-offset, 0px);
 }
 
 .desire-detail {

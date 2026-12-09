@@ -72,7 +72,17 @@ for (const layout of ['desktop', 'mobile browser', 'iPhone Home']) {
       const header = root.locator('.desire-detail-screen .settings-topbar');
       const before = await header.elementHandle();
       assert.match(await header.innerText(), /Lumi layout regression/);
+      const topBeforeEditing = await header.evaluate((el) => el.getBoundingClientRect().top);
       await notes.fill('Today’s saved text');
+      if (!desktop) {
+        await page.evaluate(() => {
+          // A phone can leave the visible viewport panned after closing its keyboard.
+          const viewport = window.visualViewport;
+          Object.defineProperty(viewport, 'offsetTop', { configurable: true, value: 96 });
+          viewport.dispatchEvent(new Event('resize'));
+          viewport.dispatchEvent(new Event('scroll'));
+        });
+      }
       const save = root.locator('.desire-detail-save-button');
       await assertReachable(save);
       const detail = root.locator('.desire-detail');
@@ -82,7 +92,23 @@ for (const layout of ['desktop', 'mobile browser', 'iPhone Home']) {
       assert.ok(await before.evaluate((node) => node.isConnected), 'Saving should not replace the header');
       assert.equal(await notes.inputValue(), 'Today’s saved text');
       assert.ok(Math.abs(await detail.evaluate((el) => el.scrollTop) - scrollTop) < 3, 'Saving should not reset the reading position');
-      await assertReachable(header.getByRole('button'));
+      // Do not call scrollIntoView: doing so can hide a regression.
+      assert.ok(await header.evaluate((el) => {
+        const viewportTop = window.visualViewport?.offsetTop ?? 0;
+        const title = el.querySelector('span').getBoundingClientRect();
+        const back = el.querySelector('button').getBoundingClientRect();
+        return title.top >= viewportTop - 1 && back.top >= viewportTop - 1;
+      }), 'Title and Back must be visible after saving with the viewport still panned');
+      if (!desktop) {
+        await page.evaluate(() => {
+          const viewport = window.visualViewport;
+          delete viewport.offsetTop;
+          viewport.dispatchEvent(new Event('resize'));
+        });
+        await page.waitForFunction((initialTop) => Math.abs(
+          document.querySelector('.desire-detail-screen .settings-topbar').getBoundingClientRect().top - initialTop,
+        ) < 2, topBeforeEditing);
+      }
 
       const edit = root.locator('.desire-detail-secondary-button');
       await assertReachable(root.locator('.desire-detail-delete-button'));

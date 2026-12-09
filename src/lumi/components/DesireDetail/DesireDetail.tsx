@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import type { Desire, Contact, DesireImage, ActionItem } from '../../types';
 import { desireService, contactService, actionItemService } from '../../services/db';
 import ImageGallery from '../ImageGallery/ImageGallery';
@@ -29,6 +29,8 @@ export default function DesireDetail({ desireId, onBack, onEdit }: DesireDetailP
   const [desire, setDesire] = useState<Desire | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [detailsExpanded, setDetailsExpanded] = useState(false);
+  const screenRef = useRef<HTMLDivElement>(null);
+  const screenReady = !isLoading && Boolean(desire);
   
   // Сегодняшние контакты
   const [todayEntry, setTodayEntry] = useState<Contact | null>(null);
@@ -60,6 +62,38 @@ export default function DesireDetail({ desireId, onBack, onEdit }: DesireDetailP
     const lines = detailsText.split('\n').length;
     return lines > 6 || detailsText.length > 320;
   }, [detailsText]);
+
+  useLayoutEffect(() => {
+    const screen = screenRef.current;
+    const viewport = window.visualViewport;
+    if (!screen || !viewport) return;
+
+    // Safari can leave the visual viewport panned around the textarea
+    // even after blur. Keep the header above it without moving the notes.
+    let frame = 0;
+    const syncHeader = () => {
+      frame = 0;
+      const top = viewport.scale === 1
+        ? Math.max(0, viewport.offsetTop - screen.getBoundingClientRect().top)
+        : 0;
+      screen.style.setProperty('--desire-header-offset', `${Math.ceil(top)}px`);
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(syncHeader);
+    };
+    syncHeader();
+    viewport.addEventListener('resize', schedule);
+    viewport.addEventListener('scroll', schedule);
+    window.addEventListener('scroll', schedule);
+    screen.addEventListener('focusout', schedule);
+    return () => {
+      cancelAnimationFrame(frame);
+      viewport.removeEventListener('resize', schedule);
+      viewport.removeEventListener('scroll', schedule);
+      window.removeEventListener('scroll', schedule);
+      screen.removeEventListener('focusout', schedule);
+    };
+  }, [screenReady]);
 
   useEffect(() => {
     loadDesire();
@@ -277,7 +311,7 @@ export default function DesireDetail({ desireId, onBack, onEdit }: DesireDetailP
   }
 
   return (
-    <div className="desire-detail-screen">
+    <div className="desire-detail-screen" ref={screenRef}>
       <Header
         onBack={onBack}
         title={desire.title}
