@@ -10,24 +10,25 @@
 const PUSH_HOST = 'api.tili.su';
 const GH_REPO = 'Tilkerman/great-idea';
 
-function jsdelivrUrl(ref, path) {
-  return `https://cdn.jsdelivr.net/gh/${GH_REPO}@${ref}${path}`;
-}
-
 function upstreamUrls(path, env) {
   const pin = env?.APP_BUILD?.trim();
-  const urls = [];
-  if (pin && pin !== 'gh-pages') urls.push(jsdelivrUrl(pin, path));
-  urls.push(jsdelivrUrl('gh-pages', path));
-  return urls;
+  const refs = pin && pin !== 'gh-pages' ? [pin, 'gh-pages'] : ['gh-pages'];
+  return refs.flatMap((ref) => ['cdn.jsdelivr.net', 'fastly.jsdelivr.net'].map(
+    (host) => `https://${host}/gh/${GH_REPO}@${ref}${path}`,
+  ));
 }
 
 async function fetchAppPath(path, env) {
   for (const upstream of upstreamUrls(path, env)) {
-    const res = await fetch(upstream, {
-      cf: { cacheTtl: 0, cacheEverything: false },
-    });
-    if (res.ok) return res;
+    try {
+      const res = await fetch(upstream, {
+        cf: { cacheTtl: 0, cacheEverything: false },
+      });
+      if (res.ok) return res;
+      await res.body?.cancel();
+    } catch {
+      // Try the same revision through the other CDN before falling back to the branch.
+    }
   }
   return null;
 }
