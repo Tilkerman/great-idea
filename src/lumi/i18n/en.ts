@@ -370,6 +370,8 @@ export const en = {
   'form.error.imageLoad': 'Could not load the image. Please try another file.',
   'form.actionItems.label': 'STEPS:',
   'form.actionItems.hint': 'List of concrete steps to achieve the goal and fulfill the intention',
+  'form.actionItems.reorderHint': 'Drag the dots on the left to reorder steps.',
+  'form.actionItems.reorder': 'Move step “{step}”. Use the up and down arrow keys.',
   'form.actionItems.placeholder': 'For example: create a nutrition and exercise plan...',
   'form.actionItems.add': 'Add step',
   'form.actionItems.autoSaveHint': '✓ Step automatically saved',

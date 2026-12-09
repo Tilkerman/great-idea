@@ -372,6 +372,8 @@ export const ru: Record<TranslationKey, string> = {
   'form.error.imageLoad': 'Не удалось загрузить изображение. Попробуйте другой файл.',
   'form.actionItems.label': 'ШАГИ:',
   'form.actionItems.hint': 'Список конкретных шагов для достижения цели и исполнения задуманного',
+  'form.actionItems.reorderHint': 'Потяните за точки слева, чтобы поменять шаги местами.',
+  'form.actionItems.reorder': 'Переместить шаг «{step}». Используйте стрелки вверх и вниз.',
   'form.actionItems.placeholder': 'Например: составить план питания и нагрузок...',
   'form.actionItems.add': 'Добавить шаг',
   'form.actionItems.autoSaveHint': '✓ Шаг автоматически сохранён',

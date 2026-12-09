@@ -360,6 +360,8 @@ export const es: Record<TranslationKey, string> = {
   'form.error.imageLoad': 'No se pudo cargar la imagen. Prueba con otro archivo.',
   'form.actionItems.label': 'PASOS:',
   'form.actionItems.hint': 'Lista de pasos concretos para alcanzar la meta',
+  'form.actionItems.reorderHint': 'Arrastra los puntos a la izquierda para reordenar los pasos.',
+  'form.actionItems.reorder': 'Mover el paso «{step}». Usa las flechas arriba y abajo.',
   'form.actionItems.placeholder': 'Por ejemplo: crear un plan de alimentación y ejercicio…',
   'form.actionItems.add': 'Añadir paso',
   'form.actionItems.autoSaveHint': '✓ Paso guardado automáticamente',

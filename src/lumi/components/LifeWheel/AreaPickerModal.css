@@ -1,6 +1,6 @@
 .lumi-root {
 .area-picker-overlay {
-  position: fixed;
+  position: absolute;
   inset: 0;
   background: rgba(0, 0, 0, 0.45);
   display: flex;
@@ -13,6 +13,8 @@
 .area-picker-modal {
   width: 100%;
   max-width: 420px;
+  max-height: 100%;
+  overflow: auto;
   background: var(--bg-primary);
   color: var(--text-primary);
   border-radius: 12px;

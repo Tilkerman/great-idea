@@ -1,6 +1,6 @@
 .lumi-root {
 .settings-modal-overlay {
-  position: fixed;
+  position: absolute;
   top: 0;
   left: 0;
   right: 0;
@@ -11,7 +11,7 @@
 }
 
 .settings-modal {
-  position: fixed;
+  position: absolute;
   top: 0;
   right: 0;
   bottom: 0;

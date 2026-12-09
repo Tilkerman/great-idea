@@ -348,6 +348,19 @@
 }
 
 /* Стили для шагов действий (action items) */
+.action-items-reorder-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 4px;
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+}
+
+.action-items-reorder-hint svg {
+  flex: none;
+}
+
 .action-items-list {
   margin-bottom: 0.5rem;
   display: flex;
@@ -370,16 +383,37 @@
 .action-item-row.is-sortable {
   touch-action: pan-y;
   cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .action-item-row.is-sortable .action-item-text {
   cursor: grab;
 }
 
-.action-items-list.is-sorting {
+.action-item-grip {
+  display: grid;
+  place-items: center;
+  flex: 0 0 40px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text-secondary);
+  cursor: grab;
   touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
+}
+
+.action-item-grip:hover:not(:disabled),
+.action-item-grip:focus-visible {
+  color: var(--text-primary);
+}
+
+.action-item-grip:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .action-item-row.is-dragging {
@@ -392,7 +426,8 @@
   border-bottom-color: transparent;
 }
 
-.action-item-row.is-dragging .action-item-text {
+.action-item-row.is-dragging .action-item-text,
+.action-item-row.is-dragging .action-item-grip {
   cursor: grabbing;
 }
 

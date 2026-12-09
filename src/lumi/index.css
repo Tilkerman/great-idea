@@ -14,7 +14,7 @@
   box-sizing: border-box;
   flex: 1;
   min-height: 0;
-  height: 100%;
+  margin-bottom: var(--lumi-nav-overlap, 0px);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -24,6 +24,23 @@
   font-family: var(--font);
   font-size: 16px;
   line-height: 1.45;
+}
+
+/* These screens fit the Lumi frame and can still scroll on short phones. */
+.lumi-root .welcome-screen,
+.lumi-root .intro-screen {
+  overflow: auto;
+}
+
+.lumi-root .lumi-screen-message {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  padding: 2rem;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  text-align: center;
 }
 
 .lumi-root *,

@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import type { Desire, Contact, DesireImage, ActionItem } from '../../types';
 import { desireService, contactService, actionItemService } from '../../services/db';
 import ImageGallery from '../ImageGallery/ImageGallery';
@@ -34,6 +34,9 @@ export default function DesireDetail({ desireId, onBack, onEdit }: DesireDetailP
   const [todayEntry, setTodayEntry] = useState<Contact | null>(null);
   const [todayThought, setTodayThought] = useState<Contact | null>(null);
   const [entryText, setEntryText] = useState('');
+  const entryInput = useRef<HTMLTextAreaElement>(null);
+  const savedEntryText = useRef('');
+  const entrySavePending = useRef(false);
   
   // История контактов (все, но без сегодняшних)
   const [entryHistory, setEntryHistory] = useState<Contact[]>([]);
@@ -66,7 +69,7 @@ export default function DesireDetail({ desireId, onBack, onEdit }: DesireDetailP
   // но НЕ во время открытых модалок — иначе выбор файла (input type="file") может не успеть обработаться.
   useEffect(() => {
     const handleFocus = () => {
-      if (showEntryHistory) {
+      if (showEntryHistory || entrySavePending.current) {
         return;
       }
       loadDesire();
@@ -76,7 +79,7 @@ export default function DesireDetail({ desireId, onBack, onEdit }: DesireDetailP
   }, [desireId, showEntryHistory]);
 
   const loadDesire = async () => {
-    setIsLoading(true);
+    const entryBeforeLoad = savedEntryText.current;
     try {
       const loadedDesire = await desireService.getDesireById(desireId);
       if (!loadedDesire) {
@@ -96,12 +99,11 @@ export default function DesireDetail({ desireId, onBack, onEdit }: DesireDetailP
       const todayEntryContact = await contactService.getTodayContact(desireId, 'entry');
       const todayThoughtContact = await contactService.getTodayContact(desireId, 'thought');
       
-      if (todayEntryContact) {
-        setTodayEntry(todayEntryContact);
-        setEntryText(todayEntryContact.text || '');
-      } else {
-        setTodayEntry(null);
-        setEntryText('');
+      if (!entrySavePending.current && savedEntryText.current === entryBeforeLoad) {
+        const nextText = todayEntryContact?.text ?? '';
+        savedEntryText.current = nextText;
+        setTodayEntry(todayEntryContact ?? null);
+        setEntryText((draft) => draft === entryBeforeLoad ? nextText : draft);
       }
       
       setTodayThought(todayThoughtContact || null);
@@ -121,44 +123,28 @@ export default function DesireDetail({ desireId, onBack, onEdit }: DesireDetailP
     }
   };
 
-  const handleSaveEntry = async (e?: React.MouseEvent) => {
-    if (e) {
-      e.preventDefault();
-      e.stopPropagation();
-    }
-    if (!desire) return;
-    
-    // Сохраняем текущую позицию скролла
-    const scrollPosition = window.scrollY;
-    
+  const handleSaveEntry = async () => {
+    const textToSave = entryText.trim();
+    if (!desire || entrySavePending.current || textToSave === savedEntryText.current.trim()) return;
+
+    entrySavePending.current = true;
     setIsSaving(true);
     try {
-      const textToSave = entryText.trim();
-      
-      // Если текст пустой и был сохранён контакт ранее - удаляем контакт
-      // Если текст есть - создаём/обновляем контакт
       if (!textToSave && todayEntry) {
-        // Удаляем контакт, если текст пустой
         await contactService.deleteContact(todayEntry.id);
-        setSaveConfirmation('entry');
-        setTimeout(() => setSaveConfirmation(null), 2000);
       } else if (textToSave) {
-        // Создаём/обновляем контакт только если есть текст
         await contactService.createOrUpdateContact(desire.id, 'entry', textToSave);
-        setSaveConfirmation('entry');
-        setTimeout(() => setSaveConfirmation(null), 2000);
       }
-      
-      await loadDesire();
-      
-      // Восстанавливаем позицию скролла после перезагрузки
-      requestAnimationFrame(() => {
-        window.scrollTo({ top: scrollPosition, behavior: 'auto' });
-      });
+      setTodayEntry(await contactService.getTodayContact(desire.id, 'entry') ?? null);
+      savedEntryText.current = textToSave;
+      setEntryText(textToSave);
+      setSaveConfirmation('entry');
+      setTimeout(() => setSaveConfirmation(null), 2000);
     } catch (error) {
       console.error('Ошибка при сохранении записи:', error);
       alert(t('detail.error.saveNote'));
     } finally {
+      entrySavePending.current = false;
       setIsSaving(false);
     }
   };
@@ -170,20 +156,12 @@ export default function DesireDetail({ desireId, onBack, onEdit }: DesireDetailP
     }
     if (!desire || todayThought) return; // Уже есть контакт за сегодня
     
-    // Сохраняем текущую позицию скролла
-    const scrollPosition = window.scrollY;
-    
     setIsSaving(true);
     try {
       await contactService.createOrUpdateContact(desire.id, 'thought', null);
       setSaveConfirmation('thought');
       setTimeout(() => setSaveConfirmation(null), 2000);
       await loadDesire();
-      
-      // Восстанавливаем позицию скролла после перезагрузки
-      requestAnimationFrame(() => {
-        window.scrollTo({ top: scrollPosition, behavior: 'auto' });
-      });
     } catch (error) {
       console.error('Ошибка при сохранении мыслей:', error);
     } finally {
@@ -233,20 +211,12 @@ export default function DesireDetail({ desireId, onBack, onEdit }: DesireDetailP
       e.stopPropagation();
     }
     
-    // Сохраняем текущую позицию скролла
-    const scrollPosition = window.scrollY;
-    
     setIsSaving(true);
     try {
       await actionItemService.toggleActionItem(id);
       await afterStepToggled(id);
       await refreshTasks();
-      await loadDesire(); // Перезагружаем данные
-      
-      // Восстанавливаем позицию скролла после перезагрузки
-      requestAnimationFrame(() => {
-        window.scrollTo({ top: scrollPosition, behavior: 'auto' });
-      });
+      await loadDesire();
     } catch (error) {
       console.error('Ошибка при переключении шага:', error);
       alert(t('detail.error.toggleStep'));
@@ -296,7 +266,7 @@ export default function DesireDetail({ desireId, onBack, onEdit }: DesireDetailP
 
   if (isLoading) {
     return (
-      <div className="desire-detail-loading">
+      <div className="lumi-screen-message" role="status">
         <div>{t('common.loading')}</div>
       </div>
     );
@@ -307,13 +277,12 @@ export default function DesireDetail({ desireId, onBack, onEdit }: DesireDetailP
   }
 
   return (
-    <div className="desire-detail">
-      {/* Шапка с главной страницы */}
+    <div className="desire-detail-screen">
       <Header
         onBack={onBack}
         title={desire.title}
       />
-
+      <div className="desire-detail">
       {/* Визуальный якорь - галерея изображений */}
       {(() => {
         // Получаем изображения: сначала из массива images, затем из imageUrl (legacy)
@@ -383,30 +352,30 @@ export default function DesireDetail({ desireId, onBack, onEdit }: DesireDetailP
             </button>
           </div>
           <textarea
+            ref={entryInput}
             className="desire-detail-entry-input"
             value={entryText}
             onChange={(e) => setEntryText(e.target.value)}
-            onBlur={(e) => {
-              // Предотвращаем скролл при потере фокуса
-              e.preventDefault();
-              handleSaveEntry();
-            }}
+            onBlur={handleSaveEntry}
             placeholder={t('detail.notes.placeholder')}
             rows={4}
-            disabled={isSaving}
+            readOnly={isSaving}
           />
-          {entryText.trim() !== (todayEntry?.text || '').trim() && entryText.trim() && (
+          {entryText.trim() !== (todayEntry?.text || '').trim() && (
             <button
               type="button"
               className="desire-detail-save-button"
-              onClick={handleSaveEntry}
+              onClick={() => {
+                entryInput.current?.blur();
+                void handleSaveEntry();
+              }}
               disabled={isSaving}
             >
               {isSaving ? t('common.saving') : t('common.save')}
             </button>
           )}
           {saveConfirmation === 'entry' && (
-            <div className="desire-detail-confirmation">{t('detail.saved')}</div>
+            <div className="desire-detail-confirmation" role="status">{t('detail.saved')}</div>
           )}
         </div>
 
@@ -584,6 +553,8 @@ export default function DesireDetail({ desireId, onBack, onEdit }: DesireDetailP
             </button>
           </div>
         </div>
+      </div>
+
       </div>
 
       {/* Модальное окно истории записей */}

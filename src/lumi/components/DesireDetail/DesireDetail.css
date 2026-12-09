@@ -1,24 +1,24 @@
+.desire-detail-screen {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  background: var(--bg-primary);
+}
+
+.desire-detail-screen > .settings-topbar {
+  flex-shrink: 0;
+}
+
 .desire-detail {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
   background: var(--bg-primary);
   color: var(--text-primary);
-}
-
-/* Шапка должна совпадать с базовой темой (раньше здесь был принудительный оранжевый) */
-.desire-detail .app-header {
-  background: var(--bg-primary);
-  border-bottom: 1px solid rgba(0, 0, 0, 0.1);
-}
-
-.desire-detail-loading {
-  min-height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--text-secondary);
 }
 
 /* Шапка экрана желания */
@@ -563,7 +563,7 @@
 
 /* Модальное окно истории */
 .desire-detail-history-modal-overlay {
-  position: fixed;
+  position: absolute;
   top: 0;
   left: 0;
   right: 0;
@@ -584,7 +584,7 @@
   border-radius: 12px;
   max-width: 600px;
   width: 100%;
-  max-height: 80vh;
+  max-height: 100%;
   display: flex;
   flex-direction: column;
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);

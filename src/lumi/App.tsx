@@ -290,17 +290,8 @@ function App() {
 
   if (isLoading) {
     return (
-      <div style={{
-        minHeight: 'var(--app-height, 100dvh)',
-        height: 'var(--app-height, 100dvh)',
-        display: 'flex', 
-        alignItems: 'center', 
-        justifyContent: 'center',
-        background: 'var(--bg-primary)',
-        color: 'var(--text-primary)',
-        padding: '2rem'
-      }}>
-        <div style={{ fontSize: '1rem', textAlign: 'center' }}>{t('common.loading')}</div>
+      <div className="lumi-screen-message" role="status">
+        {t('common.loading')}
       </div>
     );
   }
@@ -433,6 +424,7 @@ function App() {
     return (
       <>
         <DesireDetail
+          key={selectedDesireId}
           desireId={selectedDesireId}
           onBack={handleBackToWheel}
           onGoHome={handleGoHome}
@@ -578,19 +570,8 @@ function App() {
   // Fallback - если что-то пошло не так
   return (
     <>
-      <div style={{
-        minHeight: 'var(--app-height, 100dvh)',
-        height: 'var(--app-height, 100dvh)',
-        display: 'flex', 
-        alignItems: 'center', 
-        justifyContent: 'center',
-        background: 'var(--bg-primary)',
-        color: 'var(--text-primary)',
-        padding: '2rem'
-      }}>
-        <div style={{ fontSize: '1rem', textAlign: 'center' }}>
-          {t('app.unknownState')}
-        </div>
+      <div className="lumi-screen-message">
+        {t('app.unknownState')}
       </div>
       <SettingsModal
         isOpen={isSettingsModalOpen}

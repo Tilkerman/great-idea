@@ -11,15 +11,19 @@ const STEP_SCROLL_CANCEL_PX = 12;
 
 type StepDrag = {
   id: string;
-  startY: number;
-  pointerId: number;
   armed: boolean;
-  holdTimer: number;
-  row: HTMLElement;
-  onMove: (ev: PointerEvent) => void;
-  onUp: () => void;
-  onScroll: () => void;
+  cleanup: () => void;
 };
+
+function StepGripIcon() {
+  return (
+    <svg viewBox="0 0 16 20" width="16" height="20" fill="currentColor" aria-hidden="true">
+      <circle cx="5" cy="5" r="1.5" /><circle cx="11" cy="5" r="1.5" />
+      <circle cx="5" cy="10" r="1.5" /><circle cx="11" cy="10" r="1.5" />
+      <circle cx="5" cy="15" r="1.5" /><circle cx="11" cy="15" r="1.5" />
+    </svg>
+  );
+}
 
 function placeActionItem(items: ActionItem[], id: string, insertAt: number): ActionItem[] {
   const from = items.findIndex((it) => it.id === id);
@@ -55,7 +59,6 @@ export default function DesireForm({ onSave, initialDesire, onBack, presetArea }
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const titleInputRef = useRef<HTMLInputElement>(null);
   
   // Состояние для шагов (action items)
   const [actionItems, setActionItems] = useState<ActionItem[]>([]);
@@ -65,6 +68,7 @@ export default function DesireForm({ onSave, initialDesire, onBack, presetArea }
   const [draggingStepId, setDraggingStepId] = useState<string | null>(null);
   const actionListRef = useRef<HTMLDivElement>(null);
   const stepDragRef = useRef<StepDrag | null>(null);
+  const canReorder = actionItems.length > 1 && !editingActionItemId && !isLoading;
 
   // Загружаем шаги при редактировании существующего желания
   useEffect(() => {
@@ -79,27 +83,6 @@ export default function DesireForm({ onSave, initialDesire, onBack, presetArea }
     };
     loadActionItems();
   }, [initialDesire]);
-
-  // Скроллим в самый верх при редактировании (к названию желания).
-  // Важно: не трогаем скролл при создании нового желания.
-  useEffect(() => {
-    if (!initialDesire) return;
-
-    // Небольшая задержка, чтобы компонент успел отрендериться
-    const timer = window.setTimeout(() => {
-      // Сначала скроллим в самый верх страницы (к началу документа)
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-
-      // Затем скроллим к полю названия
-      window.setTimeout(() => {
-        if (titleInputRef.current) {
-          titleInputRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
-      }, 200);
-    }, 150);
-
-    return () => window.clearTimeout(timer);
-  }, [initialDesire?.id]);
 
   const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -204,21 +187,8 @@ export default function DesireForm({ onSave, initialDesire, onBack, presetArea }
 
   const clearStepDrag = () => {
     const drag = stepDragRef.current;
-    if (drag) {
-      window.clearTimeout(drag.holdTimer);
-      window.removeEventListener('pointermove', drag.onMove);
-      window.removeEventListener('pointerup', drag.onUp);
-      window.removeEventListener('pointercancel', drag.onUp);
-      window.removeEventListener('scroll', drag.onScroll, true);
-      if (drag.armed) {
-        try {
-          drag.row.releasePointerCapture(drag.pointerId);
-        } catch {
-          /* already released */
-        }
-      }
-    }
     stepDragRef.current = null;
+    drag?.cleanup();
     setDraggingStepId(null);
   };
 
@@ -236,73 +206,82 @@ export default function DesireForm({ onSave, initialDesire, onBack, presetArea }
   };
 
   const handleStepPointerDown = (e: React.PointerEvent<HTMLDivElement>, itemId: string) => {
-    if (editingActionItemId || actionItems.length < 2) return;
+    if (!canReorder || !e.isPrimary || e.button !== 0 || stepDragRef.current) return;
     const target = e.target as HTMLElement;
-    if (target.closest('button, input')) return;
+    const onGrip = Boolean(target.closest('.action-item-grip'));
+    if (!onGrip && target.closest('button, input')) return;
 
-    clearStepDrag();
-
-    const row = e.currentTarget;
-    const pointerId = e.pointerId;
+    const { pointerId, clientX, clientY, pointerType } = e;
+    const arm = () => {
+      drag.armed = true;
+      setDraggingStepId(itemId);
+    };
     const onMove = (ev: PointerEvent) => {
-      const drag = stepDragRef.current;
-      if (!drag || drag.pointerId !== ev.pointerId) return;
+      if (ev.pointerId !== pointerId) return;
       if (!drag.armed) {
-        if (Math.abs(ev.clientY - drag.startY) > STEP_SCROLL_CANCEL_PX) {
+        const distance = Math.hypot(ev.clientX - clientX, ev.clientY - clientY);
+        if (distance < STEP_SCROLL_CANCEL_PX) return;
+        if (!onGrip) {
           clearStepDrag();
+          return;
         }
-        return;
+        window.clearTimeout(holdTimer);
+        arm();
       }
-      setActionItems((prev) => placeActionItem(prev, drag.id, insertIndexFromY(ev.clientY, drag.id)));
+      const index = insertIndexFromY(ev.clientY, itemId);
+      setActionItems((prev) => placeActionItem(prev, itemId, index));
     };
-    const onUp = () => clearStepDrag();
+    const onEnd = (ev: PointerEvent) => {
+      if (ev.pointerId === pointerId) clearStepDrag();
+    };
     const onScroll = () => {
-      if (!stepDragRef.current?.armed) clearStepDrag();
+      if (!drag.armed) clearStepDrag();
     };
+    // Keep a quick swipe scrollable; only suppress native scrolling after a hold.
+    const onTouchMove = (ev: TouchEvent) => {
+      if (drag.armed && ev.cancelable && ev.touches.length === 1) ev.preventDefault();
+    };
+    const holdTimer = window.setTimeout(arm, STEP_HOLD_MS);
 
-    stepDragRef.current = {
+    const drag: StepDrag = {
       id: itemId,
-      startY: e.clientY,
-      pointerId,
       armed: false,
-      row,
-      onMove,
-      onUp,
-      onScroll,
-      holdTimer: window.setTimeout(() => {
-        const drag = stepDragRef.current;
-        if (!drag || drag.id !== itemId) return;
-        drag.armed = true;
-        setDraggingStepId(itemId);
-        try {
-          row.setPointerCapture(pointerId);
-        } catch {
-          /* Safari may already capture */
-        }
-        try {
-          navigator.vibrate?.(12);
-        } catch {
-          /* desktop */
-        }
-      }, STEP_HOLD_MS),
+      cleanup: () => {
+        window.clearTimeout(holdTimer);
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onEnd);
+        window.removeEventListener('pointercancel', onEnd);
+        window.removeEventListener('blur', clearStepDrag);
+        window.removeEventListener('scroll', onScroll, true);
+        target.removeEventListener('touchmove', onTouchMove);
+      },
     };
-
+    stepDragRef.current = drag;
     window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onUp);
+    window.addEventListener('pointerup', onEnd);
+    window.addEventListener('pointercancel', onEnd);
+    window.addEventListener('blur', clearStepDrag);
     window.addEventListener('scroll', onScroll, true);
+    if (pointerType === 'touch' && !onGrip) {
+      target.addEventListener('touchmove', onTouchMove, { passive: false });
+    }
   };
 
-  useEffect(() => {
-    if (!draggingStepId) return;
-    const preventScroll = (event: TouchEvent) => event.preventDefault();
-    document.addEventListener('touchmove', preventScroll, { passive: false });
-    return () => document.removeEventListener('touchmove', preventScroll);
-  }, [draggingStepId]);
-
   useEffect(() => () => {
-    clearStepDrag();
+    stepDragRef.current?.cleanup();
+    stepDragRef.current = null;
   }, []);
+
+  const handleGripKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, id: string) => {
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    e.preventDefault();
+    const index = actionItems.findIndex((item) => item.id === id);
+    const next = index + (e.key === 'ArrowUp' ? -1 : 1);
+    if (next < 0 || next >= actionItems.length) return;
+    const grip = e.currentTarget;
+    setActionItems((prev) => placeActionItem(prev, id, next));
+    requestAnimationFrame(() => grip.focus());
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -396,7 +375,6 @@ export default function DesireForm({ onSave, initialDesire, onBack, presetArea }
         <div className="form-group">
           <label htmlFor="title">{t('form.title.label')}</label>
           <input
-            ref={titleInputRef}
             id="title"
             type="text"
             value={title}
@@ -478,6 +456,12 @@ export default function DesireForm({ onSave, initialDesire, onBack, presetArea }
         <div className="form-group">
           <label>{t('form.actionItems.label')}</label>
           <p className="form-label-hint">{t('form.actionItems.hint')}</p>
+          {actionItems.length > 1 && (
+            <p className="action-items-reorder-hint">
+              <StepGripIcon />
+              {t('form.actionItems.reorderHint')}
+            </p>
+          )}
           
           {/* Список существующих шагов */}
           {actionItems.length > 0 && (
@@ -491,12 +475,15 @@ export default function DesireForm({ onSave, initialDesire, onBack, presetArea }
                   data-item-id={item.id}
                   className={[
                     'action-item-row',
-                    actionItems.length > 1 && !editingActionItemId ? 'is-sortable' : '',
+                    canReorder ? 'is-sortable' : '',
                     draggingStepId === item.id ? 'is-dragging' : '',
                   ]
                     .filter(Boolean)
                     .join(' ')}
                   onPointerDown={(e) => handleStepPointerDown(e, item.id)}
+                  onContextMenu={(e) => {
+                    if (stepDragRef.current?.id === item.id) e.preventDefault();
+                  }}
                 >
                   {editingActionItemId === item.id ? (
                     <>
@@ -518,7 +505,6 @@ export default function DesireForm({ onSave, initialDesire, onBack, presetArea }
                       <button
                         type="button"
                         className="action-item-save-btn"
-                        onPointerDown={(e) => e.stopPropagation()}
                         onClick={() => handleSaveActionItem(item.id)}
                         title={t('common.save')}
                       >
@@ -527,7 +513,6 @@ export default function DesireForm({ onSave, initialDesire, onBack, presetArea }
                       <button
                         type="button"
                         className="action-item-cancel-btn"
-                        onPointerDown={(e) => e.stopPropagation()}
                         onClick={() => {
                           setEditingActionItemId(null);
                           setEditingActionItemText('');
@@ -539,11 +524,23 @@ export default function DesireForm({ onSave, initialDesire, onBack, presetArea }
                     </>
                   ) : (
                     <>
+                      {actionItems.length > 1 && (
+                        <button
+                          type="button"
+                          className="action-item-grip"
+                          disabled={!canReorder}
+                          aria-label={t('form.actionItems.reorder', { step: item.text })}
+                          aria-keyshortcuts="ArrowUp ArrowDown"
+                          title={t('form.actionItems.reorderHint')}
+                          onKeyDown={(e) => handleGripKeyDown(e, item.id)}
+                        >
+                          <StepGripIcon />
+                        </button>
+                      )}
                       <span className="action-item-text">{item.text}</span>
                       <button
                         type="button"
                         className="action-item-edit-btn"
-                        onPointerDown={(e) => e.stopPropagation()}
                         onClick={() => handleEditActionItem(item.id)}
                         title={t('common.edit')}
                       >
@@ -552,7 +549,6 @@ export default function DesireForm({ onSave, initialDesire, onBack, presetArea }
                       <button
                         type="button"
                         className="action-item-delete-btn"
-                        onPointerDown={(e) => e.stopPropagation()}
                         onClick={() => handleDeleteActionItem(item.id)}
                         title={t('common.delete')}
                       >
