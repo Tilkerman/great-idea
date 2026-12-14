@@ -125,6 +125,15 @@ async function sessionFromRequest(request: FastifyRequest): Promise<SessionUser 
   return readSession(db, token);
 }
 
+async function syncSessionFromRequest(request: FastifyRequest): Promise<SessionUser | null> {
+  const user = await sessionFromRequest(request);
+  const expected = request.headers['x-tili-sync-account'];
+  if (expected !== undefined && expected !== (user && encodeURIComponent(user.email.trim().toLowerCase()))) {
+    return null;
+  }
+  return user;
+}
+
 const syncPutSchema = z.object({
   baseRevision: z.number().int().min(0),
   snapshot: z.unknown(),
@@ -174,10 +183,7 @@ app.post('/v1/auth/login', async (request, reply) => {
 });
 
 app.get('/v1/auth/session', async (request, reply) => {
-  const token = readCookie(request.headers.cookie, cookieName);
-  if (!token) return reply.code(401).send({ error: 'invalid_session' });
-
-  const user = await readSession(db, token);
+  const user = await syncSessionFromRequest(request);
   if (!user) return reply.code(401).send({ error: 'invalid_session' });
   return { user };
 });
@@ -490,14 +496,14 @@ app.post('/v1/auth/account/delete', async (request, reply) => {
 });
 
 app.get('/v1/sync/calendar', async (request, reply) => {
-  const user = await sessionFromRequest(request);
+  const user = await syncSessionFromRequest(request);
   if (!user) return reply.code(401).send({ error: 'invalid_session' });
   const state = await readCalendarSync(db, user.id);
   return state;
 });
 
 app.put('/v1/sync/calendar', async (request, reply) => {
-  const user = await sessionFromRequest(request);
+  const user = await syncSessionFromRequest(request);
   if (!user) return reply.code(401).send({ error: 'invalid_session' });
   const input = syncPutSchema.safeParse(request.body);
   if (!input.success) return reply.code(400).send({ error: 'invalid_sync' });
@@ -517,13 +523,13 @@ app.put('/v1/sync/calendar', async (request, reply) => {
 });
 
 app.get('/v1/sync/lumi', async (request, reply) => {
-  const user = await sessionFromRequest(request);
+  const user = await syncSessionFromRequest(request);
   if (!user) return reply.code(401).send({ error: 'invalid_session' });
   return readLumiSync(db, user.id);
 });
 
 app.put('/v1/sync/lumi', async (request, reply) => {
-  const user = await sessionFromRequest(request);
+  const user = await syncSessionFromRequest(request);
   if (!user) return reply.code(401).send({ error: 'invalid_session' });
   const input = syncPutSchema.safeParse(request.body);
   if (!input.success) return reply.code(400).send({ error: 'invalid_sync' });

@@ -8,7 +8,7 @@ type CalendarSyncState = {
   updatedAt: string | null;
 };
 
-async function syncFetch<T>(path: string, init?: RequestInit & { json?: unknown }): Promise<T> {
+async function syncFetch<T>(path: string, init?: Parameters<typeof cloudFetch>[1]): Promise<T> {
   const response = await cloudFetch(path, init);
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
@@ -17,9 +17,9 @@ async function syncFetch<T>(path: string, init?: RequestInit & { json?: unknown 
   return payload as T;
 }
 
-export async function pullCalendarFromCloud(): Promise<CalendarSyncState | null> {
+export async function pullCalendarFromCloud(accountEmail: string): Promise<CalendarSyncState | null> {
   if (!isCloudAccountEnabled()) return null;
-  const data = await syncFetch<CalendarSyncState>('/v1/sync/calendar');
+  const data = await syncFetch<CalendarSyncState>('/v1/sync/calendar', { accountEmail });
   return {
     revision: data.revision,
     snapshot: Array.isArray(data.snapshot) ? data.snapshot as Task[] : [],
@@ -30,11 +30,13 @@ export async function pullCalendarFromCloud(): Promise<CalendarSyncState | null>
 export async function pushCalendarToCloud(
   tasks: Task[],
   baseRevision: number,
+  accountEmail: string,
 ): Promise<{ revision: number } | { conflict: true; revision: number; snapshot: Task[] }> {
   if (!isCloudAccountEnabled()) throw new Error('cloud_disabled');
 
   const response = await cloudFetch('/v1/sync/calendar', {
     method: 'PUT',
+    accountEmail,
     json: { baseRevision, snapshot: tasks },
   });
   const payload = await response.json().catch(() => ({})) as {
@@ -55,6 +57,7 @@ export async function pushCalendarToCloud(
 }
 
 const CALENDAR_REV_PREFIX = 'tili-calendar-sync-revision';
+const CALENDAR_BASE_PREFIX = 'tili-calendar-sync-base';
 
 function calendarRevisionKey(accountEmail: string): string {
   return `${CALENDAR_REV_PREFIX}:${normalizeEmail(accountEmail)}`;
@@ -76,5 +79,26 @@ export function writeCalendarSyncRevision(revision: number, accountEmail: string
     localStorage.setItem(calendarRevisionKey(accountEmail), String(revision));
   } catch {
     /* private mode */
+  }
+}
+
+export function readCalendarBaseIds(revision: number, email: string): Set<string> | null {
+  try {
+    const raw = localStorage.getItem(`${CALENDAR_BASE_PREFIX}:${normalizeEmail(email)}`);
+    const base = raw ? JSON.parse(raw) as { revision?: number; ids?: string[] } : null;
+    return base?.revision === revision && Array.isArray(base.ids) ? new Set(base.ids) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeCalendarBaseIds(revision: number, email: string, snapshot: Task[]) {
+  try {
+    localStorage.setItem(`${CALENDAR_BASE_PREFIX}:${normalizeEmail(email)}`, JSON.stringify({
+      revision,
+      ids: snapshot.map((task) => task.id),
+    }));
+  } catch {
+    // Older clients and browsers without space can still merge by ID.
   }
 }

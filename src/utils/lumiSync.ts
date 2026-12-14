@@ -2,7 +2,7 @@ import type { ActionItem, Contact, Desire, Feedback, LifeAreaRating } from '../l
 import { db as lumiDb } from '../lumi/services/db';
 import { cloudFetch, isCloudAccountEnabled } from './accountApi';
 import { normalizeEmail } from './authLocal';
-import { mergeById } from './cloudSyncPolicy';
+import { mergeById, rebaseConcurrentEdits } from './cloudSyncPolicy';
 
 export type LumiSnapshot = {
   desires: Desire[];
@@ -56,10 +56,14 @@ export function mergeLumiSnapshots(remote: LumiSnapshot, local: LumiSnapshot): L
   };
 }
 
-export async function replaceLocalLumiSnapshot(snapshot: LumiSnapshot): Promise<void> {
-  const data = asSnapshot(snapshot);
+export async function commitSyncedLumiSnapshot(
+  snapshot: LumiSnapshot,
+  expected: LumiSnapshot,
+  allowed: () => boolean,
+  uploaded: boolean,
+) {
   await lumiDb.open();
-  await lumiDb.transaction(
+  return lumiDb.transaction(
     'rw',
     lumiDb.desires,
     lumiDb.contacts,
@@ -67,6 +71,17 @@ export async function replaceLocalLumiSnapshot(snapshot: LumiSnapshot): Promise<
     lumiDb.feedbacks,
     lumiDb.actionItems,
     async () => {
+      const current = await readLocalLumiSnapshot();
+      const changed = JSON.stringify(current) !== JSON.stringify(expected);
+      if (!allowed() || (changed && !uploaded)) return null;
+      const data = changed ? {
+        desires: rebaseConcurrentEdits(snapshot.desires, expected.desires, current.desires),
+        contacts: rebaseConcurrentEdits(snapshot.contacts, expected.contacts, current.contacts),
+        lifeAreas: rebaseConcurrentEdits(snapshot.lifeAreas, expected.lifeAreas, current.lifeAreas),
+        feedbacks: rebaseConcurrentEdits(snapshot.feedbacks, expected.feedbacks, current.feedbacks),
+        actionItems: rebaseConcurrentEdits(snapshot.actionItems, expected.actionItems, current.actionItems),
+      } : snapshot;
+      if (JSON.stringify(data) === JSON.stringify(current)) return { changed };
       await lumiDb.desires.clear();
       await lumiDb.contacts.clear();
       await lumiDb.lifeAreas.clear();
@@ -77,14 +92,16 @@ export async function replaceLocalLumiSnapshot(snapshot: LumiSnapshot): Promise<
       if (data.lifeAreas.length > 0) await lumiDb.lifeAreas.bulkPut(data.lifeAreas);
       if (data.feedbacks.length > 0) await lumiDb.feedbacks.bulkPut(data.feedbacks);
       if (data.actionItems.length > 0) await lumiDb.actionItems.bulkPut(data.actionItems);
+      return { changed };
     },
   );
 }
 
-export async function pullLumiFromCloud(): Promise<LumiSyncState | null> {
+export async function pullLumiFromCloud(accountEmail: string): Promise<LumiSyncState | null> {
   if (!isCloudAccountEnabled()) return null;
 
   const response = await cloudFetch('/v1/sync/lumi', {
+    accountEmail,
     headers: { accept: 'application/json' },
   });
   const payload = await response.json().catch(() => ({})) as {
@@ -106,11 +123,13 @@ export async function pullLumiFromCloud(): Promise<LumiSyncState | null> {
 export async function pushLumiToCloud(
   snapshot: LumiSnapshot,
   baseRevision: number,
+  accountEmail: string,
 ): Promise<{ revision: number } | { conflict: true; revision: number; snapshot: LumiSnapshot }> {
   if (!isCloudAccountEnabled()) throw new Error('cloud_disabled');
 
   const response = await cloudFetch('/v1/sync/lumi', {
     method: 'PUT',
+    accountEmail,
     json: { baseRevision, snapshot },
   });
   const payload = await response.json().catch(() => ({})) as {

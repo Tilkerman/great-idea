@@ -7,6 +7,33 @@ type SyncRow = {
   updated_at: Date;
 };
 
+type SyncTable = 'calendar_sync_state' | 'lumi_sync_state';
+
+async function compareAndSwap(
+  db: Pool,
+  table: SyncTable,
+  userId: string,
+  { baseRevision, snapshot }: { baseRevision: number; snapshot: unknown },
+): Promise<number | null> {
+  const json = JSON.stringify(snapshot);
+  const result = baseRevision === 0
+    ? await db.query<{ revision: string }>(
+      `insert into ${table} (user_id, revision, snapshot, updated_at)
+       values ($1, 1, $2::jsonb, now())
+       on conflict (user_id) do nothing
+       returning revision::text`,
+      [userId, json],
+    )
+    : await db.query<{ revision: string }>(
+      `update ${table}
+       set revision = revision + 1, snapshot = $3::jsonb, updated_at = now()
+       where user_id = $1 and revision = $2
+       returning revision::text`,
+      [userId, baseRevision, json],
+    );
+  return result.rows[0] ? Number(result.rows[0].revision) : null;
+}
+
 export async function readCalendarSync(db: Pool, userId: string) {
   const result = await db.query<SyncRow>(
     `select revision::text, snapshot, updated_at
@@ -30,26 +57,10 @@ export async function writeCalendarSync(
   userId: string,
   input: { baseRevision: number; snapshot: unknown },
 ): Promise<{ ok: true; revision: number } | { ok: false; code: 'revision_conflict'; revision: number; snapshot: unknown }> {
+  const revision = await compareAndSwap(db, 'calendar_sync_state', userId, input);
+  if (revision !== null) return { ok: true, revision };
   const current = await readCalendarSync(db, userId);
-  if (input.baseRevision !== current.revision) {
-    return {
-      ok: false,
-      code: 'revision_conflict',
-      revision: current.revision,
-      snapshot: current.snapshot,
-    };
-  }
-  const nextRevision = current.revision + 1;
-  await db.query(
-    `insert into calendar_sync_state (user_id, revision, snapshot, updated_at)
-     values ($1, $2, $3::jsonb, now())
-     on conflict (user_id) do update
-     set revision = excluded.revision,
-         snapshot = excluded.snapshot,
-         updated_at = now()`,
-    [userId, nextRevision, JSON.stringify(input.snapshot)],
-  );
-  return { ok: true, revision: nextRevision };
+  return { ok: false, code: 'revision_conflict', revision: current.revision, snapshot: current.snapshot };
 }
 
 export async function readLumiSync(db: Pool, userId: string) {
@@ -75,26 +86,10 @@ export async function writeLumiSync(
   userId: string,
   input: { baseRevision: number; snapshot: unknown },
 ): Promise<{ ok: true; revision: number } | { ok: false; code: 'revision_conflict'; revision: number; snapshot: unknown }> {
+  const revision = await compareAndSwap(db, 'lumi_sync_state', userId, input);
+  if (revision !== null) return { ok: true, revision };
   const current = await readLumiSync(db, userId);
-  if (input.baseRevision !== current.revision) {
-    return {
-      ok: false,
-      code: 'revision_conflict',
-      revision: current.revision,
-      snapshot: current.snapshot,
-    };
-  }
-  const nextRevision = current.revision + 1;
-  await db.query(
-    `insert into lumi_sync_state (user_id, revision, snapshot, updated_at)
-     values ($1, $2, $3::jsonb, now())
-     on conflict (user_id) do update
-     set revision = excluded.revision,
-         snapshot = excluded.snapshot,
-         updated_at = now()`,
-    [userId, nextRevision, JSON.stringify(input.snapshot)],
-  );
-  return { ok: true, revision: nextRevision };
+  return { ok: false, code: 'revision_conflict', revision: current.revision, snapshot: current.snapshot };
 }
 
 export type { SessionUser };

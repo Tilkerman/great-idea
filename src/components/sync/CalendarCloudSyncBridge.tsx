@@ -4,8 +4,8 @@ import { useLumiCloudAutoSync } from '../../hooks/useLumiCloudAutoSync';
 
 /** Background calendar + Lumi sync for verified cloud accounts. */
 export function CalendarCloudSyncBridge() {
-  const { session, refreshTasks } = useApp();
-  useCalendarCloudAutoSync(session, refreshTasks);
+  const { session, refreshTasks, recoveringCloudAccount } = useApp();
+  useCalendarCloudAutoSync(session, refreshTasks, recoveringCloudAccount);
   useLumiCloudAutoSync(session);
   return null;
 }

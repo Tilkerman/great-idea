@@ -239,6 +239,27 @@ select {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' stroke='%239ca3af' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 
+.cloud-reconnect {
+  position: fixed;
+  z-index: 20;
+  inset-inline-end: 12px;
+  bottom: calc(var(--bottom-nav-h) + 10px);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100vw - 24px);
+  padding: 8px 10px;
+  border-radius: 12px;
+  box-shadow: 0 2px 12px #0003;
+  color: var(--text);
+  background: var(--surface);
+  font-size: 13px;
+}
+
+.cloud-reconnect button {
+  flex-shrink: 0;
+}
+
 .app-loading {
   display: flex;
   flex-direction: column;

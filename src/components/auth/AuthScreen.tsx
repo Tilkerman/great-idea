@@ -38,7 +38,7 @@ function stepFromStart(start: AuthStart): Step {
 }
 
 export function AuthScreen() {
-  const { session, setSession, setScreen, authStart, authBackScreen, settings } = useApp();
+  const { session, setSession, setScreen, authStart, authBackScreen, settings, needsCloudLogin } = useApp();
   const { t, locale } = useI18n();
   const [step, setStep] = useState<Step>(() => stepFromStart(authStart));
   const [name, setName] = useState(session.name ?? '');
@@ -162,6 +162,10 @@ export function AuthScreen() {
   }
 
   async function submitLogin() {
+    if (needsCloudLogin && normalizeEmail(email) !== normalizeEmail(session.email ?? '')) {
+      setError(t('cloudSyncUseSameAccount'));
+      return;
+    }
     setBusy(true);
     try {
       const accountSession = await loginAccount(email, password);
@@ -171,8 +175,9 @@ export function AuthScreen() {
           : t('authNoAccount'));
         return;
       }
-      setSession(accountSession);
-      setScreen('calendar');
+      setSession(accountSession, needsCloudLogin);
+      if (needsCloudLogin) backToApp();
+      else setScreen('calendar');
     } catch (e) {
       if (e instanceof AccountApiError && e.code === 'email_not_verified') {
         setLoginAwaitingVerify(true);

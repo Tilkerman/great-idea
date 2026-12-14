@@ -2,6 +2,7 @@ import Dexie, { type EntityTable } from 'dexie';
 import type { Task, UserSettings } from '../types';
 import { DEFAULT_SETTINGS } from '../constants/categories';
 import { parseAppLocale } from '../utils/appLocale';
+import { rebaseConcurrentEdits } from '../utils/cloudSyncPolicy';
 
 export class TiLiDB extends Dexie {
   tasks!: EntityTable<Task, 'id'>;
@@ -88,6 +89,23 @@ export async function clearAllData() {
 }
 
 export async function replaceAllTasks(tasks: Task[]) {
-  await db.tasks.clear();
-  if (tasks.length > 0) await db.tasks.bulkPut(tasks);
+  await db.transaction('rw', db.tasks, async () => {
+    await db.tasks.clear();
+    if (tasks.length > 0) await db.tasks.bulkPut(tasks);
+  });
+}
+
+/** Apply a pull only on unchanged data; rebase newer edits over a confirmed upload. */
+export async function commitSyncedTasks(
+  tasks: Task[], expected: Task[], allowed: () => boolean, uploaded: boolean,
+) {
+  return db.transaction('rw', db.tasks, async () => {
+    const current = await getAllTasks();
+    const changed = JSON.stringify(current) !== JSON.stringify(expected);
+    if (!allowed() || (changed && !uploaded)) return null;
+    const next = changed ? rebaseConcurrentEdits(tasks, expected, current) : tasks;
+    await db.tasks.clear();
+    if (next.length > 0) await db.tasks.bulkPut(next);
+    return { changed };
+  });
 }

@@ -3,7 +3,10 @@ import test from 'node:test';
 import {
   canPushLocalSnapshot,
   decideCloudBootstrap,
+  mergeCalendarChanges,
   mergeTaskSnapshots,
+  rebaseConcurrentEdits,
+  recoverUnsentCalendarTasks,
 } from '../src/utils/cloudSyncPolicy.ts';
 
 const base = {
@@ -179,4 +182,30 @@ test('runtime push guard permits owner edits and explicit guest migration', () =
   assert.equal(canPushLocalSnapshot('a@example.com', 'A@example.com', false), true);
   assert.equal(canPushLocalSnapshot('a@example.com', '', true), true);
   assert.equal(canPushLocalSnapshot('a@example.com', '', false), false);
+});
+
+test('calendar merge keeps additions from both devices and does not resurrect deletions', () => {
+  const task = (id) => ({ id, title: '', updatedAt: '2026-01-01' });
+  const remote = ['keep', 'deleted locally', 'from phone'].map(task);
+  const local = ['keep', 'deleted remotely', 'from Windows'].map(task);
+  const merged = mergeCalendarChanges(remote, local, new Set(['keep', 'deleted locally', 'deleted remotely']));
+  assert.deepEqual(merged.map(({ id }) => id).sort(), ['from Windows', 'from phone', 'keep']);
+});
+
+test('rebase preserves changes made locally during an upload and keeps remote additions', () => {
+  const before = [{ id: 'existing', value: 'before' }, { id: 'deleted' }];
+  const uploaded = [...before, { id: 'from phone' }];
+  const local = [{ id: 'existing', value: 'after' }, { id: 'added during upload' }];
+  assert.deepEqual(rebaseConcurrentEdits(uploaded, before, local), [
+    { id: 'existing', value: 'after' }, { id: 'from phone' }, { id: 'added during upload' },
+  ]);
+});
+
+test('reconnection recovers only new local records, not known remote deletes', () => {
+  const task = (id) => ({ id, title: '' });
+  assert.deepEqual(
+    recoverUnsentCalendarTasks([task('cloud')], [task('deleted'), task('unsent')], new Set(['cloud', 'deleted'])),
+    [task('cloud'), task('unsent')],
+  );
+  assert.equal(recoverUnsentCalendarTasks([task('cloud')], [task('deleted')], new Set(['cloud', 'deleted'])), null);
 });

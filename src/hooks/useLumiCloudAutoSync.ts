@@ -8,20 +8,20 @@ import {
 import {
   clearCloudDataDirty,
   consumePendingLumiUpload,
-  isCloudDataDirty,
   markCloudDataDirty,
   peekPendingLumiUpload,
   readCloudDataOwner,
+  readCloudDirtyVersion,
   writeCloudDataOwner,
 } from '../utils/cloudSyncPending';
-import { canPushLocalSnapshot, decideCloudBootstrap } from '../utils/cloudSyncPolicy';
+import { decideCloudBootstrap } from '../utils/cloudSyncPolicy';
 import {
+  commitSyncedLumiSnapshot,
   mergeLumiSnapshots,
   pullLumiFromCloud,
   pushLumiToCloud,
   readLocalLumiSnapshot,
   readLumiSyncRevision,
-  replaceLocalLumiSnapshot,
   writeLumiSyncRevision,
   type LumiSnapshot,
 } from '../utils/lumiSync';
@@ -45,7 +45,6 @@ export function useLumiCloudAutoSync(session: UserSession) {
   const accountEmail = (session.email ?? '').trim().toLowerCase();
   const pushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const busyAccount = useRef('');
-  const replaceQueue = useRef<Promise<void>>(Promise.resolve());
   const activeAccount = useRef(active ? accountEmail : '');
   activeAccount.current = active ? accountEmail : '';
 
@@ -54,87 +53,56 @@ export function useLumiCloudAutoSync(session: UserSession) {
     [accountEmail],
   );
 
-  const applyRemoteSnapshot = useCallback(async (revision: number, snapshot: LumiSnapshot) => {
-    const apply = replaceQueue.current.then(async () => {
-      if (!isCurrentAccount()) return;
-      await replaceLocalLumiSnapshot(snapshot);
-      if (!isCurrentAccount()) return;
-      writeLumiSyncRevision(revision, accountEmail);
-      writeCloudDataOwner('lumi', accountEmail);
-      clearCloudDataDirty('lumi', accountEmail);
-      consumePendingLumiUpload(accountEmail);
-      dispatchLumiCloudSynced();
-    });
-    replaceQueue.current = apply.catch(() => undefined);
-    await apply;
-  }, [accountEmail, isCurrentAccount]);
-
-  const markSynced = useCallback((revision: number) => {
-    writeLumiSyncRevision(revision, accountEmail);
-    writeCloudDataOwner('lumi', accountEmail);
-    clearCloudDataDirty('lumi', accountEmail);
-    consumePendingLumiUpload(accountEmail);
-  }, [accountEmail]);
-
-  const pushSnapshot = useCallback(async (snapshot: LumiSnapshot, baseRevision: number) => {
-    if (!canPushLocalSnapshot(accountEmail, readCloudDataOwner('lumi'), peekPendingLumiUpload(accountEmail))) {
-      return;
-    }
-    let result = await pushLumiToCloud(snapshot, baseRevision);
-    if (!isCurrentAccount()) return;
-    if ('conflict' in result && result.conflict) {
-      const merged = mergeLumiSnapshots(result.snapshot, await readLocalLumiSnapshot());
-      await replaceLocalLumiSnapshot(merged);
-      dispatchLumiCloudSynced();
-      if (!isCurrentAccount()) return;
-      result = await pushLumiToCloud(merged, result.revision);
-      if (!isCurrentAccount()) return;
-      if ('conflict' in result && result.conflict) {
-        await applyRemoteSnapshot(result.revision, mergeLumiSnapshots(result.snapshot, merged));
-        return;
-      }
-    }
-    markSynced(result.revision);
-  }, [accountEmail, applyRemoteSnapshot, isCurrentAccount, markSynced]);
-
   const reconcile = useCallback(async () => {
     if (!active || !isCurrentAccount()) return;
     if (busyAccount.current === accountEmail) return;
     busyAccount.current = accountEmail;
     try {
-      const remote = await pullLumiFromCloud();
+      const remote = await pullLumiFromCloud(accountEmail);
       if (!remote || !isCurrentAccount()) return;
+      const dirtyVersion = readCloudDirtyVersion('lumi', accountEmail);
+      const localOwnerEmail = readCloudDataOwner('lumi');
+      const localRevision = readLumiSyncRevision(accountEmail);
       const local = await readLocalLumiSnapshot();
-      if (!isCurrentAccount()) return;
+      const sameBase = () => isCurrentAccount()
+        && readCloudDataOwner('lumi') === localOwnerEmail
+        && readLumiSyncRevision(accountEmail) === localRevision;
+      const unchanged = () => sameBase() && readCloudDirtyVersion('lumi', accountEmail) === dirtyVersion;
+      if (!unchanged()) return;
       const action = decideCloudBootstrap({
         accountEmail,
-        localOwnerEmail: readCloudDataOwner('lumi'),
+        localOwnerEmail,
         pendingUpload: peekPendingLumiUpload(accountEmail),
-        localDirty: isCloudDataDirty('lumi', accountEmail),
+        localDirty: dirtyVersion !== null,
         localEmpty: snapshotEmpty(local),
-        localRevision: readLumiSyncRevision(accountEmail),
+        localRevision,
         remoteRevision: remote.revision,
       });
 
       if (action === 'idle') return;
-      if (action === 'apply-remote') {
-        await applyRemoteSnapshot(remote.revision, remote.snapshot);
-        return;
+      const snapshot = action === 'apply-remote' ? remote.snapshot
+        : action === 'merge-and-push' ? mergeLumiSnapshots(remote.snapshot, local) : local;
+      let revision = remote.revision;
+      const uploaded = action !== 'apply-remote';
+      if (uploaded) {
+        const result = await pushLumiToCloud(snapshot, revision, accountEmail);
+        if ('conflict' in result) return;
+        revision = result.revision;
       }
-      if (action === 'merge-and-push') {
-        const merged = mergeLumiSnapshots(remote.snapshot, local);
-        await replaceLocalLumiSnapshot(merged);
-        dispatchLumiCloudSynced();
-        await pushSnapshot(merged, remote.revision);
-        return;
-      }
-      await pushSnapshot(local, readLumiSyncRevision(accountEmail));
+      const committed = await commitSyncedLumiSnapshot(snapshot, local, uploaded ? sameBase : unchanged, uploaded);
+      if (!committed || !isCurrentAccount()) return;
+      writeLumiSyncRevision(revision, accountEmail);
+      writeCloudDataOwner('lumi', accountEmail);
+      if (committed.changed) markCloudDataDirty('lumi', accountEmail);
+      else clearCloudDataDirty('lumi', accountEmail, dirtyVersion);
+      consumePendingLumiUpload(accountEmail);
+      dispatchLumiCloudSynced();
     } catch (err) {
       console.warn('[lumi-sync] reconcile failed', err);
     } finally {
       if (busyAccount.current === accountEmail) busyAccount.current = '';
     }
-  }, [active, accountEmail, applyRemoteSnapshot, isCurrentAccount, pushSnapshot]);
+  }, [active, accountEmail, isCurrentAccount]);
 
   const schedulePush = useCallback(() => {
     if (!active) return;
@@ -144,7 +112,7 @@ export function useLumiCloudAutoSync(session: UserSession) {
       pushTimer.current = null;
       void reconcile();
     }, PUSH_DEBOUNCE_MS);
-  }, [active, accountEmail, reconcile]);
+  }, [active, accountEmail, reconcile, session]);
 
   useEffect(() => {
     registerLumiCloudDirtyNotifier(schedulePush);

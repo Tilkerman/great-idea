@@ -147,7 +147,7 @@ export function SettingsHub() {
 }
 
 export function SettingsProfile() {
-  const { setScreen, mainTab, openAuth, session, setSession } = useApp();
+  const { setScreen, mainTab, openAuth, session, setSession, needsCloudLogin } = useApp();
   const { t } = useI18n();
   const [name, setName] = useState(session.name ?? '');
   const [email, setEmail] = useState(session.email ?? '');
@@ -210,7 +210,7 @@ export function SettingsProfile() {
             {session.isGuest ? t('guest') : t(isCloudAccountEnabled() ? 'accountCloud' : 'accountOnPhone')}
           </span>
           <p className="settings-profile-card__hint">
-            {session.isGuest
+            {needsCloudLogin ? t('cloudSyncLocalHint') : session.isGuest
               ? t(isCloudAccountEnabled() ? 'guestHintCloud' : 'guestHint')
               : t(isCloudAccountEnabled() ? 'accountHintCloud' : 'accountHint')}
           </p>
@@ -238,6 +238,12 @@ export function SettingsProfile() {
         {error && <p className="auth-form__error" role="alert">{error}</p>}
         {message && <p className="settings-note">{message}</p>}
 
+        {needsCloudLogin && (
+          <button type="button" className="btn btn--primary settings-full"
+            onClick={() => openAuth('login', 'settings-profile')}>
+            {t('cloudSyncSignInAgain')}
+          </button>
+        )}
         <button type="button" className="btn btn--primary settings-full" onClick={() => { void saveProfile(); }}>
           {t('save')}
         </button>
@@ -638,6 +644,22 @@ export function SettingsTransfer() {
 export function SettingsData() {
   const { setScreen, settings, updateSettings } = useApp();
   const { t } = useI18n();
+  const [backupStatus, setBackupStatus] = useState('');
+  const [backupBusy, setBackupBusy] = useState(false);
+
+  const saveBackup = async () => {
+    setBackupBusy(true);
+    setBackupStatus('');
+    try {
+      downloadBackupJson(await buildFullBackup());
+      saveLastBackupDate();
+      setBackupStatus(t('transferExportDone'));
+    } catch {
+      setBackupStatus(t('transferExportFail'));
+    } finally {
+      setBackupBusy(false);
+    }
+  };
 
   const onAnalyticsToggle = (enabled: boolean) => {
     setAnalyticsConsent(enabled);
@@ -671,6 +693,11 @@ export function SettingsData() {
     <div className="settings-page">
       <SettingsTopBar title={t('settingsData')} onBack={() => setScreen('settings')} />
       <div className="settings-form">
+        <button type="button" className="btn btn--ghost settings-full" disabled={backupBusy}
+          onClick={() => { void saveBackup(); }}>
+          {t('transferExportBtn')}
+        </button>
+        {backupStatus && <p className="settings-note" role="status">{backupStatus}</p>}
         <label className="task-sheet__check settings-analytics">
           <input
             type="checkbox"

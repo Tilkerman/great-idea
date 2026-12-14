@@ -26,6 +26,14 @@ export class AccountApiError extends Error {
 
 const PREFERRED_BASE_KEY = 'tili-account-api-base';
 const KNOWN_API_HOSTS = ['https://tili.su', 'https://api.tili.su'] as const;
+export const CLOUD_SESSION_CHECK = 'tili-cloud-session-check';
+let credentialGeneration = 0;
+
+type CloudRequestInit = RequestInit & { json?: unknown; accountEmail?: string };
+
+function notifyCloudSessionChecked(email: string, authorized: boolean) {
+  window.dispatchEvent(new CustomEvent(CLOUD_SESSION_CHECK, { detail: { email, authorized } }));
+}
 
 export function accountApiBase(): string | null {
   const url = import.meta.env.VITE_ACCOUNT_API_URL?.trim().replace(/\/$/, '');
@@ -82,22 +90,26 @@ async function fetchWithTimeout(url: string, init: RequestInit): Promise<Respons
 
 export async function cloudFetch(
   path: string,
-  init?: RequestInit & { json?: unknown },
+  { json, accountEmail, ...init }: CloudRequestInit = {},
 ): Promise<Response> {
   const bases = accountApiBases();
   if (bases.length === 0) throw new AccountApiError('network');
 
-  const headers = new Headers(init?.headers);
-  let body = init?.body;
-  if (init?.json !== undefined) {
+  const generation = credentialGeneration;
+  const email = accountEmail?.trim().toLowerCase();
+  const headers = new Headers(init.headers);
+  if (email) headers.set('x-tili-sync-account', encodeURIComponent(email));
+  let body = init.body;
+  if (json !== undefined) {
     headers.set('content-type', 'application/json');
-    body = JSON.stringify(init.json);
+    body = JSON.stringify(json);
   }
   if (!headers.has('accept-language')) {
     headers.set('accept-language', acceptLanguageForLocale(runtimeLocale()));
   }
 
   let unauthorized: Response | null = null;
+  let rejected = 0;
   for (const base of bases) {
     try {
       const response = await fetchWithTimeout(`${base}${path}`, {
@@ -106,23 +118,32 @@ export async function cloudFetch(
         body,
         credentials: 'include',
       });
-      if (response.status === 401 && response !== unauthorized) {
+      if (response.status === 401) {
         unauthorized = response;
+        rejected++;
         continue;
       }
       rememberApiBase(base);
+      if (email && generation === credentialGeneration && (response.ok || response.status === 409)) {
+        notifyCloudSessionChecked(email, true);
+      }
       return response;
     } catch {
       continue;
     }
   }
-  if (unauthorized) return unauthorized;
+  if (unauthorized) {
+    if (email && rejected === bases.length && generation === credentialGeneration) {
+      notifyCloudSessionChecked(email, false);
+    }
+    return unauthorized;
+  }
   throw new AccountApiError('network');
 }
 
 async function apiFetch<T>(
   path: string,
-  init?: RequestInit & { json?: unknown },
+  init?: CloudRequestInit,
 ): Promise<T> {
   const response = await cloudFetch(path, init);
 
@@ -143,10 +164,12 @@ async function apiFetch<T>(
   return payload as T;
 }
 
-export async function fetchCloudSession(): Promise<UserSession | null> {
+export async function fetchCloudSession(accountEmail?: string): Promise<UserSession | null> {
   if (!isCloudAccountEnabled()) return null;
+  const generation = credentialGeneration;
   try {
-    const data = await apiFetch<{ user: ApiUser }>('/v1/auth/session');
+    const data = await apiFetch<{ user: ApiUser }>('/v1/auth/session', { accountEmail });
+    if (generation !== credentialGeneration) return null;
     return toSession(data.user);
   } catch {
     return null;
@@ -180,11 +203,13 @@ export async function loginCloudAccount(email: string, password: string): Promis
     method: 'POST',
     json: { email, password },
   });
+  credentialGeneration++;
   return toSession(data.user);
 }
 
 export async function logoutCloudAccount(): Promise<void> {
   if (!isCloudAccountEnabled()) return;
+  credentialGeneration++;
   await apiFetch('/v1/auth/logout', { method: 'POST' });
 }
 

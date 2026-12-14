@@ -43,7 +43,7 @@ import { afterTaskDeleted, afterTaskWritten } from '../utils/wishTaskBridge';
 import { notifyCalendarCloudDirty } from '../hooks/useCalendarCloudAutoSync';
 import { collapseHourTitleClones } from '../utils/dedupeHourClones';
 import { markCloudDataDirty } from '../utils/cloudSyncPending';
-import { fetchCloudSession, isCloudAccountEnabled } from '../utils/accountApi';
+import { CLOUD_SESSION_CHECK, fetchCloudSession, isCloudAccountEnabled } from '../utils/accountApi';
 import {
   markLocaleChosen,
   readLocaleChosenFlag,
@@ -127,7 +127,9 @@ interface AppContextValue {
   settings: UserSettings;
   updateSettings: (s: Partial<UserSettings>) => Promise<void>;
   session: UserSession;
-  setSession: (s: UserSession) => void;
+  setSession: (s: UserSession, reconnect?: boolean) => void;
+  needsCloudLogin: boolean;
+  recoveringCloudAccount: boolean;
   authStart: AuthStart;
   setAuthStart: (s: AuthStart) => void;
   authBackScreen: AppScreen;
@@ -186,7 +188,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
     return base;
   });
-  const [session, setSession] = useState<UserSession>({ isGuest: true });
+  const [session, setSessionState] = useState<UserSession>({ isGuest: true });
+  const [rejectedCloudAccount, setRejectedCloudAccount] = useState('');
+  const [recoveringCloudAccount, setRecoveringCloudAccount] = useState(false);
+  const needsCloudLogin = !session.isGuest && !!rejectedCloudAccount
+    && rejectedCloudAccount === session.email?.trim().toLowerCase();
+  const setSession = useCallback((next: UserSession, reconnect = false) => {
+    setRecoveringCloudAccount(reconnect);
+    setRejectedCloudAccount('');
+    setSessionState(next);
+  }, []);
   const [authStart, setAuthStart] = useState<AuthStart>('choice');
   const [authBackScreen, setAuthBackScreen] = useState<AppScreen>('calendar');
   const [editingTask, setEditingTask] = useState<Task | null>(null);
@@ -197,6 +208,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const refreshTasks = useCallback(async () => {
     setTasks(await getAllTasks());
+  }, []);
+
+  useEffect(() => {
+    const listener = (event: Event) => {
+      const { email, authorized } = (event as CustomEvent<{ email: string; authorized: boolean }>).detail;
+      setRejectedCloudAccount((current) => !authorized ? email : current === email ? '' : current);
+    };
+    window.addEventListener(CLOUD_SESSION_CHECK, listener);
+    return () => window.removeEventListener(CLOUD_SESSION_CHECK, listener);
   }, []);
 
   useEffect(() => {
@@ -293,7 +313,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       window.clearTimeout(watchdog);
       setReady(true);
       if (isCloudAccountEnabled()) {
-        void fetchCloudSession().then((cloudSession) => {
+        void fetchCloudSession(parsedSession?.isGuest ? undefined : parsedSession?.email).then((cloudSession) => {
           if (cloudSession) setSession(cloudSession);
         });
       }
@@ -310,7 +330,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       finished = true;
       window.clearTimeout(watchdog);
     };
-  }, [refreshTasks, setScreen]);
+  }, [refreshTasks, setScreen, setSession]);
 
   const zoomIn = useCallback(() => {
     setZoom((z) => {
@@ -671,6 +691,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       updateSettings,
       session,
       setSession,
+      needsCloudLogin,
+      recoveringCloudAccount,
       authStart,
       setAuthStart,
       authBackScreen,
@@ -697,7 +719,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       ready, screen, mainTab, setScreen, zoom, zoomIn, zoomOut, weekZoom, setWeekZoom, weekZoomIn, weekZoomOut,
       focusDate, selectedDay, tasks,
       refreshTasks, upsertTask, saveHourSlot, placeTask, placeTaskWithRepeat, deleteTaskInHour, removeTask, settings, updateSettings,
-      session, authStart, authBackScreen, editingTask, sheetOpen, pendingDelete, requestDelete, cancelDelete, confirmDelete, completeOnboarding, onboardingFlow, openOnboarding, openAuth, taskClipboard, copyTaskToClipboard, gridClipboard, pasteGridClipboard, loadDemoThreeWeeks,
+      session, setSession, needsCloudLogin, recoveringCloudAccount, authStart, authBackScreen, editingTask, sheetOpen, pendingDelete, requestDelete, cancelDelete, confirmDelete, completeOnboarding, onboardingFlow, openOnboarding, openAuth, taskClipboard, copyTaskToClipboard, gridClipboard, pasteGridClipboard, loadDemoThreeWeeks,
     ],
   );
 

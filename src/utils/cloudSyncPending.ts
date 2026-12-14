@@ -100,23 +100,28 @@ function dirtyKey(kind: CloudSyncKind, email: string): string {
 
 export function markCloudDataDirty(kind: CloudSyncKind, email: string) {
   try {
-    localStorage.setItem(dirtyKey(kind, email), '1');
+    localStorage.setItem(dirtyKey(kind, email), `${Date.now()}:${Math.random()}`);
   } catch {
     /* private mode */
   }
 }
 
 export function isCloudDataDirty(kind: CloudSyncKind, email: string): boolean {
+  return readCloudDirtyVersion(kind, email) !== null;
+}
+
+export function readCloudDirtyVersion(kind: CloudSyncKind, email: string): string | null {
   try {
-    return localStorage.getItem(dirtyKey(kind, email)) === '1';
+    return localStorage.getItem(dirtyKey(kind, email));
   } catch {
-    return false;
+    return null;
   }
 }
 
-export function clearCloudDataDirty(kind: CloudSyncKind, email: string) {
+export function clearCloudDataDirty(kind: CloudSyncKind, email: string, version: string | null) {
   try {
-    localStorage.removeItem(dirtyKey(kind, email));
+    const key = dirtyKey(kind, email);
+    if (localStorage.getItem(key) === version) localStorage.removeItem(key);
   } catch {
     /* private mode */
   }

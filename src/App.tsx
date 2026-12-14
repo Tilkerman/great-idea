@@ -93,7 +93,7 @@ function SettingsScreens({ screen }: { screen: string }) {
 }
 
 function AppRouter() {
-  const { ready, screen, settings, sheetOpen } = useApp();
+  const { ready, screen, settings, sheetOpen, needsCloudLogin, openAuth } = useApp();
   const { isDesktopLayout } = useLayoutMode();
   const settingsOverlayRef = useRef<HTMLDivElement>(null);
   useTaskReminders();
@@ -191,6 +191,14 @@ function AppRouter() {
         )}
         <BottomNav />
       </div>
+      {needsCloudLogin && !sheetOpen && !inSettings && (
+        <aside className="cloud-reconnect" aria-label={t('cloudSyncPaused')}>
+          <span role="status">{t('cloudSyncPaused')}</span>
+          <button type="button" className="btn btn--primary" onClick={() => openAuth('login', screen)}>
+            {t('cloudSyncSignInAgain')}
+          </button>
+        </aside>
+      )}
       <TaskSheet />
     </div>
   );
