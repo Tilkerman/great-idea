@@ -1,0 +1,61 @@
+name: TiLi production monitor
+
+on:
+  schedule:
+    # Every 10 minutes. Two consecutive failures open an owner incident (~20 min).
+    - cron: '3,13,23,33,43,53 * * * *'
+  workflow_dispatch:
+    inputs:
+      test_mail:
+        description: Send one verification alert to the owner
+        type: boolean
+        default: false
+      dry_run:
+        description: Run all checks without sending alerts
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tili-production-monitor
+  cancel-in-progress: false
+
+jobs:
+  monitor:
+    if: github.repository == 'Tilkerman/great-idea' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Unit tests for incident logic
+        run: node --test scripts/monitor-production.test.mjs
+      - uses: actions/cache/restore@v4
+        with:
+          path: .tili-monitor/state.json
+          key: tili-incidents-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: tili-incidents-v1-
+      - name: Check production and alert only the owner
+        id: probes
+        run: node scripts/monitor-production.mjs
+        env:
+          TILI_MONITOR_PASSWORD: ${{ secrets.TILI_MONITOR_PASSWORD }}
+          TILI_MONITOR_OWNER: ${{ secrets.TILI_MONITOR_OWNER }}
+          TILI_MONITOR_SENDER: ${{ secrets.TILI_MONITOR_SENDER }}
+          TILI_MONITOR_MAIL_KEY: ${{ secrets.TILI_MONITOR_MAIL_KEY }}
+          TILI_MONITOR_TELEGRAM_BOT_TOKEN: ${{ secrets.TILI_MONITOR_TELEGRAM_BOT_TOKEN }}
+          TILI_MONITOR_TELEGRAM_CHAT_ID: ${{ secrets.TILI_MONITOR_TELEGRAM_CHAT_ID }}
+          TILI_MONITOR_TEST_MAIL: ${{ inputs.test_mail }}
+          TILI_MONITOR_DRY_RUN: ${{ inputs.dry_run }}
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: .tili-monitor/state.json
+          key: tili-incidents-v1-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Reflect unresolved incidents in GitHub Actions
+        if: steps.probes.outputs.incident == 'true'
+        run: exit 1

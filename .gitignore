@@ -4,6 +4,7 @@ dist-ssr
 *.local
 .DS_Store
 .tmp-video
+.tili-monitor
 cloud/yandex/**/.env
 cloud/yandex/**/.env.local
 server/.env
