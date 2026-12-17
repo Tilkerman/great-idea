@@ -143,7 +143,11 @@
         hint: 'tili.su/v1/push',
         do: 'Баннеры на телефон. Красное при живом API → Яндекс Cloud Function и грант.',
         href: 'https://console.cloud.yandex.ru/',
-        run: () => pingJson('https://tili.su/v1/push?action=health', (data, status) => status === 200 && data && data.ok === true),
+        run: () => pingJson('https://tili.su/v1/push?action=health', (data, status) => {
+          if (status !== 200 || !data || data.ok !== true) return false;
+          if (data.vapid === false) return false;
+          return true;
+        }),
       },
     ];
 
