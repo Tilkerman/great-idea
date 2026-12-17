@@ -168,7 +168,12 @@ module.exports.handler = async function (event) {
   const route = routeOf(event, body);
 
   if (method === 'GET' || route === 'health') {
-    return reply(200, { ok: true, service: 'tili-push', devices: Object.keys(devices).length });
+    return reply(200, {
+      ok: true,
+      service: 'tili-push',
+      devices: Object.keys(devices).length,
+      vapid: configureVapid(),
+    });
   }
 
   if (route === 'subscribe') {

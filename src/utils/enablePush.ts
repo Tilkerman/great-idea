@@ -3,7 +3,7 @@ import {
   notificationsBlockedReason,
   requestNotificationPermission,
 } from './notifications';
-import { refreshCloudReminders, subscribeTiliPush } from './webPush';
+import { clearPushTargetCache, refreshCloudReminders, subscribeTiliPush } from './webPush';
 
 export type EnablePushResult =
   | 'granted'
@@ -22,6 +22,7 @@ export async function enablePushFromGesture(): Promise<EnablePushResult> {
   if (notificationsBlockedReason() && current !== 'granted') return 'blocked';
   const perm = current === 'granted' ? 'granted' : await requestNotificationPermission();
   if (perm === 'granted') {
+    clearPushTargetCache();
     const cloud = await subscribeTiliPush();
     if (cloud === 'ok') {
       await refreshCloudReminders();

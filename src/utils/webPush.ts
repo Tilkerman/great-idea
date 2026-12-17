@@ -35,7 +35,59 @@ function pushApiUrls() {
     import.meta.env.VITE_PUSH_API_FALLBACK_URL?.trim()
     || (import.meta.env.PROD ? 'https://functions.yandexcloud.net/d4eps3rpvttu70fnqs21' : ''),
   );
+  return urls.filter(Boolean);
+}
+
+type PushEndpointKind = 'send' | 'store-only' | 'down';
+
+const PUSH_PROBE_TTL_MS = 5 * 60_000;
+let pushTargetCache: { urls: string[]; at: number } | null = null;
+
+async function probePushEndpoint(baseUrl: string): Promise<PushEndpointKind> {
+  try {
+    const healthRes = await fetch(`${baseUrl}?action=health`, {
+      signal: AbortSignal.timeout(7000),
+      cache: 'no-store',
+    });
+    if (!healthRes.ok) return 'down';
+    const health = (await healthRes.json()) as { ok?: boolean; vapid?: boolean };
+    if (!health.ok) return 'down';
+    if (health.vapid === true) return 'send';
+    if (health.vapid === false) return 'store-only';
+    const tickRes = await fetch(baseUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'tick' }),
+      signal: AbortSignal.timeout(7000),
+      keepalive: true,
+    });
+    const tick = (await tickRes.json()) as { error?: string };
+    if (tickRes.ok && tick.error === 'no-vapid') return 'store-only';
+    return tickRes.ok ? 'send' : 'down';
+  } catch {
+    return 'down';
+  }
+}
+
+/** Endpoints that can actually sign and deliver Web Push (VAPID), newest cache ~5 min. */
+async function pushTargetsForPost(): Promise<string[]> {
+  const all = pushApiUrls();
+  if (all.length === 0) return [];
+  const now = Date.now();
+  if (pushTargetCache && now - pushTargetCache.at < PUSH_PROBE_TTL_MS) return pushTargetCache.urls;
+
+  const probes = await Promise.all(all.map(async (url) => ({
+    url,
+    kind: await probePushEndpoint(url),
+  })));
+  const sending = probes.filter((row) => row.kind === 'send').map((row) => row.url);
+  const urls = sending.length > 0 ? sending : all;
+  pushTargetCache = { urls, at: now };
   return urls;
+}
+
+export function clearPushTargetCache() {
+  pushTargetCache = null;
 }
 
 export function cloudPushConfigured() {
@@ -79,7 +131,7 @@ async function postOnePush(url: string, body: Record<string, unknown>, ms: numbe
 }
 
 async function postPushJson(body: Record<string, unknown>, ms = 8000): Promise<Response> {
-  const urls = pushApiUrls();
+  const urls = await pushTargetsForPost();
   if (urls.length === 0) throw new Error('no-push-api');
   const settled = await Promise.allSettled(urls.map((url) => postOnePush(url, body, ms)));
   const ok = settled.find((row) => row.status === 'fulfilled' && row.value.ok);

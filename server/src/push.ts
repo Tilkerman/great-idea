@@ -163,9 +163,15 @@ export async function handlePushRequest(
     const count = await db.query<{ n: string }>(
       'select count(*)::text as n from push_devices where revoked_at is null',
     );
+    const vapid = Boolean(config.VAPID_PUBLIC && config.VAPID_PRIVATE);
     return {
       status: 200,
-      payload: { ok: true, service: 'tili-push', devices: Number(count.rows[0]?.n || 0) },
+      payload: {
+        ok: true,
+        service: 'tili-push',
+        devices: Number(count.rows[0]?.n || 0),
+        vapid,
+      },
     };
   }
 

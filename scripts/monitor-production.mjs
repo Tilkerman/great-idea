@@ -185,6 +185,14 @@ async function syncRoundTrip(kind, writer, reader) {
 async function checkPush() {
   const health = await readJson(await request(`${APP}/v1/push?action=health`));
   requireCheck(health.ok === true && health.service === 'tili-push', 'Нет ответа сервиса напоминаний');
+  const tick = await readJson(await request(`${APP}/v1/push`, {
+    method: 'POST',
+    json: { action: 'tick' },
+  }));
+  requireCheck(tick.error !== 'no-vapid', 'На api.tili.su нет VAPID — баннеры с сервера не уйдут');
+  if (health.vapid === false) {
+    throw new ProbeError('На api.tili.su нет VAPID — баннеры с сервера не уйдут');
+  }
   const result = await readJson(await request(`${APP}/v1/push`, {
     method: 'POST',
     json: { action: 'test', deviceId: `tili-monitor-${randomUUID()}` },
