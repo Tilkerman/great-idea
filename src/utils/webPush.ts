@@ -280,8 +280,8 @@ export async function sendTestPush(): Promise<boolean> {
     if (subscribed !== 'ok') return false;
     const res = await postPushJson({ action: 'test', deviceId: pushDeviceId() }, 8000);
     if (!res.ok) return false;
-    const payload = (await res.json()) as { ok?: boolean };
-    return Boolean(payload.ok);
+    const payload = (await res.json()) as { ok?: boolean; sent?: number };
+    return payload.ok === true && payload.sent === 1;
   } catch {
     return false;
   }

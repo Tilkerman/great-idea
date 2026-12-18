@@ -221,6 +221,34 @@ module.exports.handler = async function (event) {
     return reply(200, { ok: true, count: prev.reminders.length });
   }
 
+  if (route === 'test') {
+    const deviceId = String(body.deviceId || '');
+    if (!deviceId) return reply(400, { ok: false, error: 'no-device' });
+    if (!configureVapid()) return reply(503, { ok: false, error: 'no-vapid' });
+    const device = devices[deviceId];
+    if (!device?.subscription?.endpoint) return reply(404, { ok: false, error: 'no-subscription' });
+    try {
+      await webpush.sendNotification(
+        device.subscription,
+        JSON.stringify({
+          title: 'TiLi',
+          body: 'Проверка уведомления',
+          tag: 'tili-test',
+          taskId: '',
+          open: 'task',
+        }),
+      );
+      return reply(200, { ok: true, sent: 1 });
+    } catch (err) {
+      if (err.statusCode === 404 || err.statusCode === 410) {
+        delete devices[deviceId];
+        await saveDevices(devices);
+        return reply(410, { ok: false, error: 'gone' });
+      }
+      return reply(502, { ok: false, error: 'send-fail' });
+    }
+  }
+
   if (route === 'tick') {
     const result = await sendDue(devices);
     await saveDevices(devices);
