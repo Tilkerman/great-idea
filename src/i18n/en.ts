@@ -380,6 +380,7 @@ export const en: typeof ru = {
     notifNoNetwork: 'The phone could not reach the server. Check the internet and tap Allow again.',
     notifTestLocalOnly: 'That banner was only inside the app. It will not arrive when swiped away until the server sees the phone — open from Home Screen and tap Allow.',
     notifNote: 'On iPhone the banner works only from the Home Screen icon and {url}. Picking a reminder time on a task is enough — the app will ask the phone. Use this page to test a banner or if permission was denied.',
+    sheetRemindDevices: 'The banner is separate for phone, Mac, and Windows. Each one needs notifications allowed. If you set the time on one device, the others learn it only after you open TiLi there.',
     notifNotStandalone: 'This is not opened as an app. Add TiLi to Home Screen and open it from the icon.',
     notifStatusGranted: 'allowed',
     notifStatusDenied: 'denied',

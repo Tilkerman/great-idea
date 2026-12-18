@@ -141,10 +141,23 @@ async function postPushJson(body: Record<string, unknown>, ms = 8000): Promise<R
   throw new Error('network');
 }
 
+function pushOwner() {
+  try {
+    const raw = localStorage.getItem('tili-session');
+    if (!raw) return '';
+    const session = JSON.parse(raw) as { isGuest?: boolean; email?: string };
+    if (session.isGuest) return '';
+    return String(session.email || '').trim().toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
 async function postSubscription(sub: PushSubscription): Promise<boolean> {
   const res = await postPushJson({
     action: 'subscribe',
     deviceId: pushDeviceId(),
+    owner: pushOwner(),
     subscription: sub.toJSON(),
   });
   return res.ok;
@@ -362,6 +375,7 @@ export async function syncCloudReminders(tasks: Task[], locale: Locale = 'ru'): 
     const res = await postPushJson({
       action: 'reminders',
       deviceId: pushDeviceId(),
+      owner: pushOwner(),
       reminders,
       replace: true,
     });

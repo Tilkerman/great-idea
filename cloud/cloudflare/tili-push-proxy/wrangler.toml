@@ -8,5 +8,8 @@ routes = [
   { pattern = "tili.su/app/*", zone_name = "tili.su" },
 ]
 
+[triggers]
+crons = ["* * * * *"]
+
 [vars]
 APP_BUILD = "487a9c7"

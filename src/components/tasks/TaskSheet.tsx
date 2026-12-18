@@ -617,6 +617,7 @@ export function TaskSheet() {
             >
               <div className="repeat-pop__head">
                 <h2 id="remind-pop-title" className="repeat-pop__title">{t('sheetRemind')}</h2>
+                <p className="settings-note" style={{ margin: '8px 0 0' }}>{t('sheetRemindDevices')}</p>
               </div>
               <div className="repeat-pop__opts" role="group" aria-label={t('sheetRemind')}>
                 {REMINDER_OFFSET_OPTIONS.map((opt) => {

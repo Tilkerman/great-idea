@@ -8,6 +8,7 @@
  */
 
 const PUSH_HOST = 'api.tili.su';
+const YANDEX_PUSH = 'https://functions.yandexcloud.net/d4eps3rpvttu70fnqs21';
 const GH_REPO = 'Tilkerman/great-idea';
 
 function upstreamUrls(path, env) {
@@ -48,10 +49,40 @@ function contentTypeFor(path) {
   return 'application/octet-stream';
 }
 
+async function fetchYandexPush(request) {
+  const incoming = new URL(request.url);
+  const upstream = new URL(YANDEX_PUSH);
+  upstream.search = incoming.search;
+  const headers = new Headers();
+  const contentType = request.headers.get('content-type');
+  if (contentType) headers.set('content-type', contentType);
+  const res = await fetch(upstream.toString(), {
+    method: request.method,
+    headers,
+    body: request.method === 'GET' || request.method === 'HEAD' ? undefined : request.body,
+  });
+  const out = new Headers();
+  const type = res.headers.get('content-type');
+  if (type) out.set('content-type', type);
+  return new Response(res.body, { status: res.status, headers: out });
+}
+
 export default {
+  async scheduled(_event, _env, ctx) {
+    ctx.waitUntil(fetch(YANDEX_PUSH, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'tick' }),
+    }));
+  },
+
   async fetch(request, env) {
     try {
       const url = new URL(request.url);
+
+      if (url.pathname === '/v1/push' || url.pathname.startsWith('/v1/push/')) {
+        return fetchYandexPush(request);
+      }
 
       if (url.pathname.startsWith('/v1/')) {
         const upstream = new URL(request.url);

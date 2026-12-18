@@ -184,6 +184,8 @@ module.exports.handler = async function (event) {
     }
     const prev = devices[deviceId] || { deviceId, reminders: [] };
     prev.subscription = subscription;
+    const owner = String(body.owner || '').trim().toLowerCase();
+    if (owner) prev.owner = owner;
     devices[deviceId] = prev;
     await saveDevices(devices);
     return reply(200, { ok: true });
@@ -202,7 +204,19 @@ module.exports.handler = async function (event) {
       return Number(row.fireAt) <= now;
     });
     prev.reminders = incoming.concat(keepDue);
+    const owner = String(body.owner || prev.owner || '').trim().toLowerCase();
+    if (owner) prev.owner = owner;
     devices[deviceId] = prev;
+    if (owner) {
+      const tasks = prev.reminders.filter((row) => row && !isLumiDaily(row));
+      for (const device of Object.values(devices)) {
+        if (!device || device.deviceId === deviceId) continue;
+        if (String(device.owner || '').toLowerCase() !== owner) continue;
+        if (!device.subscription) continue;
+        const lumi = (device.reminders || []).filter(isLumiDaily);
+        device.reminders = tasks.concat(lumi);
+      }
+    }
     await saveDevices(devices);
     return reply(200, { ok: true, count: prev.reminders.length });
   }

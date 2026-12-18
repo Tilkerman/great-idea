@@ -380,6 +380,7 @@ export const es: typeof ru = {
     notifNoNetwork: 'El teléfono no alcanzó el servidor. Revisa internet y toca Permitir otra vez.',
     notifTestLocalOnly: 'Ese aviso fue solo dentro de la app. Con la app cerrada no llegará hasta que el servidor vea el teléfono: abre desde Inicio y toca Permitir.',
     notifNote: 'En iPhone el aviso solo funciona desde el ícono en Inicio y {url}. Basta elegir la hora en la tarjeta — la app pedirá permiso al teléfono. Esta página sirve para probar el aviso o si ya lo bloqueaste.',
+    sheetRemindDevices: 'El aviso es aparte en el teléfono, en el Mac y en Windows. En cada uno hay que permitir notificaciones. Si pones la hora en un dispositivo, los otros se enteran solo cuando abras TiLi ahí.',
     notifNotStandalone: 'Esto no está abierto como app. Agrega TiLi a Inicio y entra desde el ícono.',
     notifStatusGranted: 'permitido',
     notifStatusDenied: 'bloqueado',
