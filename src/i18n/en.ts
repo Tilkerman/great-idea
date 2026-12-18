@@ -96,7 +96,9 @@ export const en: typeof ru = {
     sheetRepeatPickDays: 'Pick the days it repeats',
     firstReminderHintTitle: 'Reminder saved',
     firstReminderHintBody:
-      'The banner will work after you turn on notifications in TiLi settings (Settings → Notifications) and allow them on your phone. Until then, we still save the reminder time on this task.',
+      'The reminder time is saved on every device. The banner arrives only where notifications are allowed: separately on the phone, on Mac, and on Windows. Settings → Notifications.',
+    devicePushOff: 'The task with a reminder is here, but this device will not show a banner: notifications are not allowed.',
+    devicePushOffAction: 'Allow',
     firstReminderHintOpenSettings: 'Open notifications',
     firstReminderHintOk: 'Got it',
     noTasks: 'No tasks',

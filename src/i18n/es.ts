@@ -96,7 +96,9 @@ export const es: typeof ru = {
     sheetRepeatPickDays: 'Elige los días de repetición',
     firstReminderHintTitle: 'Recordatorio guardado',
     firstReminderHintBody:
-      'El aviso funcionará cuando actives las notificaciones en TiLi (Ajustes → Notificaciones) y las permitas en el teléfono. Hasta entonces, ya guardamos la hora en esta tarea.',
+      'La hora del recordatorio se guarda en todos los dispositivos. El aviso llega solo donde las notificaciones están permitidas: por separado en el teléfono, en el Mac y en Windows. Ajustes → Notificaciones.',
+    devicePushOff: 'La tarea con recordatorio se ve aquí, pero este dispositivo no mostrará el aviso: las notificaciones no están permitidas.',
+    devicePushOffAction: 'Permitir',
     firstReminderHintOpenSettings: 'Abrir notificaciones',
     firstReminderHintOk: 'Entendido',
     noTasks: 'No hay tareas',

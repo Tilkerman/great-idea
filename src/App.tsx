@@ -25,6 +25,7 @@ import { SettingsNotifications } from './components/settings/SettingsNotificatio
 import { SettingsSupport } from './components/settings/SettingsSupport';
 import { SettingsFeedback } from './components/settings/SettingsFeedback';
 import { useTaskReminders } from './hooks/useTaskReminders';
+import { taskRemindersFullyOn } from './utils/reminderNoticeHint';
 import { useOpenTaskFromNotification } from './hooks/useOpenTaskFromNotification';
 import { useI18n } from './i18n/useI18n';
 import { LumiEmbed } from './lumi/LumiEmbed';
@@ -93,7 +94,7 @@ function SettingsScreens({ screen }: { screen: string }) {
 }
 
 function AppRouter() {
-  const { ready, screen, settings, sheetOpen, needsCloudLogin, openAuth } = useApp();
+  const { ready, screen, settings, tasks, sheetOpen, needsCloudLogin, openAuth, setScreen } = useApp();
   const { isDesktopLayout } = useLayoutMode();
   const settingsOverlayRef = useRef<HTMLDivElement>(null);
   useTaskReminders();
@@ -191,6 +192,14 @@ function AppRouter() {
         )}
         <BottomNav />
       </div>
+      {showCalendar && !sheetOpen && tasks.some((task) => task.reminderOffsetMinutes != null) && !taskRemindersFullyOn(settings) && (
+        <aside className="cloud-reconnect" aria-label={t('devicePushOff')}>
+          <span role="status">{t('devicePushOff')}</span>
+          <button type="button" className="btn btn--primary" onClick={() => setScreen('settings-notifications')}>
+            {t('devicePushOffAction')}
+          </button>
+        </aside>
+      )}
       {needsCloudLogin && !sheetOpen && !inSettings && (
         <aside className="cloud-reconnect" aria-label={t('cloudSyncPaused')}>
           <span role="status">{t('cloudSyncPaused')}</span>
