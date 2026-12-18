@@ -248,10 +248,14 @@ export function TaskSheet() {
     }
     if (updated.reminderOffsetMinutes != null) {
       void enablePushFromGesture().then(async (push) => {
-        if (push === 'denied' || push === 'dismissed' || push === 'blocked' || push === 'unsupported') {
-          return;
+        if (
+          push === 'granted'
+          || push === 'granted-no-cloud'
+          || push === 'granted-no-push'
+          || push === 'granted-no-network'
+        ) {
+          await updateSettings({ notificationsEnabled: true });
         }
-        await updateSettings({ notificationsEnabled: true });
         await refreshCloudReminders(settings.locale);
       });
     }

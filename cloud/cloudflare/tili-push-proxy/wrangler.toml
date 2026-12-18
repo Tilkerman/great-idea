@@ -11,5 +11,9 @@ routes = [
 [triggers]
 crons = ["* * * * *"]
 
+[[kv_namespaces]]
+binding = "PUSH_DEVICES"
+id = "1d0eb9883c624a5baf18f15a5ca5bb97"
+
 [vars]
 APP_BUILD = "487a9c7"

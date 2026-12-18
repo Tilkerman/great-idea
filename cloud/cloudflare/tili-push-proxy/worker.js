@@ -49,6 +49,13 @@ function contentTypeFor(path) {
   return 'application/octet-stream';
 }
 
+function yandexResponse(res) {
+  const out = new Headers();
+  const type = res.headers.get('content-type');
+  if (type) out.set('content-type', type);
+  return new Response(res.body, { status: res.status, headers: out });
+}
+
 async function fetchYandexPush(request) {
   const incoming = new URL(request.url);
   const upstream = new URL(YANDEX_PUSH);
@@ -61,10 +68,73 @@ async function fetchYandexPush(request) {
     headers,
     body: request.method === 'GET' || request.method === 'HEAD' ? undefined : request.body,
   });
-  const out = new Headers();
-  const type = res.headers.get('content-type');
-  if (type) out.set('content-type', type);
-  return new Response(res.body, { status: res.status, headers: out });
+  return yandexResponse(res);
+}
+
+async function yandexPost(body) {
+  return fetch(YANDEX_PUSH, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+async function rememberDevice(env, deviceId, owner) {
+  if (!env.PUSH_DEVICES || !deviceId || !owner) return;
+  await env.PUSH_DEVICES.put(`device:${deviceId}`, owner);
+  const key = `owner:${owner}`;
+  let ids = [];
+  try {
+    ids = JSON.parse(await env.PUSH_DEVICES.get(key) || '[]');
+  } catch {
+    ids = [];
+  }
+  if (!Array.isArray(ids)) ids = [];
+  if (!ids.includes(deviceId)) ids.push(deviceId);
+  await env.PUSH_DEVICES.put(key, JSON.stringify(ids.slice(-12)));
+}
+
+async function fanOutReminders(env, sourceId, owner, reminders) {
+  if (!env.PUSH_DEVICES || !owner || !Array.isArray(reminders)) return;
+  let ids = [];
+  try {
+    ids = JSON.parse(await env.PUSH_DEVICES.get(`owner:${owner}`) || '[]');
+  } catch {
+    ids = [];
+  }
+  if (!Array.isArray(ids)) return;
+  await Promise.all(ids.filter((id) => id && id !== sourceId).map((id) => yandexPost({
+    action: 'reminders',
+    deviceId: id,
+    owner,
+    reminders,
+    replace: true,
+  }).catch(() => null)));
+}
+
+async function handlePushPost(request, env) {
+  const raw = await request.text();
+  let body = {};
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    body = {};
+  }
+  const action = String(body.action || '');
+  const deviceId = String(body.deviceId || '');
+  const owner = String(body.owner || '').trim().toLowerCase();
+  const upstream = await fetch(YANDEX_PUSH, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: raw,
+  });
+  if (action === 'subscribe' || action === 'reminders') {
+    await rememberDevice(env, deviceId, owner);
+  }
+  if (action === 'reminders') {
+    await fanOutReminders(env, deviceId, owner, body.reminders);
+  }
+  return yandexResponse(upstream);
 }
 
 export default {
@@ -81,7 +151,8 @@ export default {
       const url = new URL(request.url);
 
       if (url.pathname === '/v1/push' || url.pathname.startsWith('/v1/push/')) {
-        return fetchYandexPush(request);
+        if (request.method === 'GET' || request.method === 'HEAD') return fetchYandexPush(request);
+        return handlePushPost(request, env);
       }
 
       if (url.pathname.startsWith('/v1/')) {

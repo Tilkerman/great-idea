@@ -33,6 +33,7 @@ export function useTaskReminders() {
         if (fired.current.has(key)) continue;
         if (delay > MAX_DELAY_MS) continue;
         if (delay <= 0) {
+          if (now - at > 2 * 60 * 1000) continue;
           if (alreadyCloudDueNow(task.id) || !reminderStillInSlot(task, now)) continue;
           fired.current.add(key);
           markCloudDueNowSent([task.id]);
@@ -60,9 +61,8 @@ export function useTaskReminders() {
         flushReminders();
         return;
       }
-      void subscribeTiliPush().then((result) => {
-        if (result !== 'ok') return;
-        flushReminders();
+      void subscribeTiliPush().finally(() => {
+        if (!cancelled) flushReminders();
       });
     };
 

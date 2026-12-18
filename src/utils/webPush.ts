@@ -278,10 +278,28 @@ export async function sendTestPush(): Promise<boolean> {
   try {
     const subscribed = await subscribeTiliPush();
     if (subscribed !== 'ok') return false;
-    const res = await postPushJson({ action: 'test', deviceId: pushDeviceId() }, 8000);
-    if (!res.ok) return false;
-    const payload = (await res.json()) as { ok?: boolean; sent?: number };
-    return payload.ok === true && payload.sent === 1;
+    const { getAllTasks } = await import('../db');
+    const tasks = await getAllTasks();
+    const reminders = await reminderPayload(tasks, 'ru');
+    reminders.push({
+      id: 'tili-test',
+      kind: 'task',
+      fireAt: Date.now() - 1000,
+      title: 'TiLi',
+      body: 'Проверка уведомления',
+    });
+    const saved = await postPushJson({
+      action: 'reminders',
+      deviceId: pushDeviceId(),
+      owner: pushOwner(),
+      reminders,
+      replace: true,
+    });
+    if (!saved.ok) return false;
+    const tick = await postPushJson({ action: 'tick' });
+    if (!tick.ok) return false;
+    const payload = (await tick.json()) as { sent?: number };
+    return Number(payload.sent) >= 1;
   } catch {
     return false;
   }
@@ -344,9 +362,7 @@ function lumiDailySlot(locale: Locale) {
   }
 }
 
-export async function syncCloudReminders(tasks: Task[], locale: Locale = 'ru'): Promise<boolean> {
-  if (!cloudPushConfigured()) return false;
-  const dueNowIds: string[] = [];
+async function reminderPayload(tasks: Task[], locale: Locale) {
   const reminders: Array<{
     id: string;
     kind?: 'task' | 'lumi-daily';
@@ -354,11 +370,9 @@ export async function syncCloudReminders(tasks: Task[], locale: Locale = 'ru'): 
     title: string;
     body: string;
   }> = [];
-
   for (const task of tasks) {
     const plan = cloudReminderFireAt(task);
     if (!plan) continue;
-    if (plan.dueNow) dueNowIds.push(task.id);
     reminders.push({
       id: task.id,
       kind: 'task',
@@ -367,9 +381,19 @@ export async function syncCloudReminders(tasks: Task[], locale: Locale = 'ru'): 
       body: reminderNoticeBody(locale),
     });
   }
-
   const lumi = lumiDailySlot(locale);
   if (lumi) reminders.push(lumi);
+  return reminders;
+}
+
+export async function syncCloudReminders(tasks: Task[], locale: Locale = 'ru'): Promise<boolean> {
+  if (!cloudPushConfigured()) return false;
+  const dueNowIds: string[] = [];
+  for (const task of tasks) {
+    const plan = cloudReminderFireAt(task);
+    if (plan?.dueNow) dueNowIds.push(task.id);
+  }
+  const reminders = await reminderPayload(tasks, locale);
 
   try {
     const res = await postPushJson({
