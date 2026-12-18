@@ -375,6 +375,7 @@ export const en: typeof ru = {
     notifDismissed: 'The prompt was closed without allowing.',
     notifNeedAllow: 'Tap “Allow notifications” first.',
     notifTestSending: 'Sending a test…',
+    notifTestLookAway: 'Windows hides the banner while this window is on screen. Minimize TiLi or click the desktop. The banner comes in 3 seconds. If the screen stays empty, open the clock at the bottom right — that is the notification center.',
     notifTestSent: 'Test sent. The banner should arrive in a couple of seconds — you can keep using the screen.',
     notifTestFail: 'Could not show a notification.',
     notifCloudFail: 'Permission is on, but the server cannot see this phone. Open TiLi from the Home Screen icon and tap Allow again.',

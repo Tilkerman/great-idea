@@ -73,15 +73,13 @@ export function SettingsNotifications() {
       setFeedback(t('notifNeedAllow'));
       return;
     }
-    setFeedback(t('notifTestSending'));
+    setFeedback(ios ? t('notifTestSending') : t('notifTestLookAway'));
     void (async () => {
       try {
-        if (await sendTestPush()) {
-          setFeedback(t('notifTestSent'));
-          return;
-        }
+        if (!ios) await new Promise((resolve) => window.setTimeout(resolve, 3000));
+        const cloud = await sendTestPush();
         await showTiliNotification('TiLi', reminderNoticeBody(locale), 'tili-test');
-        setFeedback(t('notifTestLocalOnly'));
+        setFeedback(cloud ? t('notifTestSent') : t('notifTestLocalOnly'));
       } catch {
         setFeedback(t('notifTestFail'));
       }

@@ -375,6 +375,7 @@ export const es: typeof ru = {
     notifDismissed: 'Cerraste el aviso sin permitir.',
     notifNeedAllow: 'Primero toca «Permitir notificaciones».',
     notifTestSending: 'Enviando la prueba…',
+    notifTestLookAway: 'Windows oculta el aviso mientras esta ventana está en pantalla. Minimiza TiLi o haz clic en el escritorio. El aviso llega en 3 segundos. Si la pantalla sigue vacía, abre el reloj abajo a la derecha: ahí está el centro de notificaciones.',
     notifTestSent: 'Prueba enviada. El aviso llega en un par de segundos: no hace falta esperar en esta pantalla.',
     notifTestFail: 'No se pudo mostrar la notificación.',
     notifCloudFail: 'Hay permiso, pero el servidor no ve este teléfono. Abre TiLi desde el ícono en Inicio y toca Permitir otra vez.',

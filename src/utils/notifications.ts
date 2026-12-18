@@ -32,6 +32,24 @@ export function notificationsBlockedReason(locale: Locale = 'ru'): string | null
   return null;
 }
 
+function serviceWorkerReady(ms: number): Promise<ServiceWorkerRegistration | undefined> {
+  const ready = navigator.serviceWorker?.ready;
+  if (!ready) return Promise.resolve(undefined);
+  return new Promise((resolve) => {
+    const timer = window.setTimeout(() => resolve(undefined), ms);
+    ready.then(
+      (reg) => {
+        window.clearTimeout(timer);
+        resolve(reg);
+      },
+      () => {
+        window.clearTimeout(timer);
+        resolve(undefined);
+      },
+    );
+  });
+}
+
 export async function requestNotificationPermission(): Promise<NotificationPermission> {
   if (!notificationsSupported()) return 'denied';
   return Notification.requestPermission();
@@ -48,10 +66,15 @@ export async function showTiliNotification(title: string, body: string, tag = 't
     silent: false,
     data: { taskId },
   };
-  const reg = await navigator.serviceWorker?.ready.catch(() => undefined);
+  const reg = await serviceWorkerReady(1500);
   if (reg?.showNotification) {
-    await reg.showNotification(title, options);
-    return;
+    try {
+      await reg.showNotification(title, options);
+      return;
+    } catch {
+      await reg.showNotification(title, { body, tag, data: { taskId } });
+      return;
+    }
   }
   const n = new Notification(title, options);
   n.onclick = () => {
