@@ -12,6 +12,7 @@ import {
   createLumiStepDraft,
   repairDesireLinks,
 } from '../../../utils/wishTaskBridge';
+import { useLumiCloudSyncRefresh } from '../../useLumiCloudSyncRefresh';
 
 interface DesireDetailProps {
   desireId: string;
@@ -111,6 +112,10 @@ export default function DesireDetail({ desireId, onBack, onEdit }: DesireDetailP
     window.addEventListener('focus', handleFocus);
     return () => window.removeEventListener('focus', handleFocus);
   }, [desireId, showEntryHistory]);
+  useLumiCloudSyncRefresh(() => {
+    if (showEntryHistory || entrySavePending.current) return;
+    void loadDesire();
+  });
 
   const loadDesire = async () => {
     const entryBeforeLoad = savedEntryText.current;

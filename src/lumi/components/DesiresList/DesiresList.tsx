@@ -5,6 +5,7 @@ import Header from '../Header/Header';
 import ContactIndicators from '../ContactIndicators/ContactIndicators';
 import './DesiresList.css';
 import { getWishNoun, useI18n } from '../../i18n';
+import { useLumiCloudSyncRefresh } from '../../useLumiCloudSyncRefresh';
 
 interface DesiresListProps {
   onDesireClick: (desire: Desire) => void;
@@ -46,8 +47,8 @@ export default function DesiresList({
   const [desires, setDesires] = useState<DesireWithContacts[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  const loadDesires = async () => {
-    setIsLoading(true);
+  const loadDesires = async (silent = false) => {
+    if (!silent) setIsLoading(true);
     try {
       let allDesires = showCompleted 
         ? await desireService.getCompletedDesires()
@@ -126,6 +127,9 @@ export default function DesiresList({
   useEffect(() => {
     loadDesires();
   }, [filterArea, showCompleted]); // loadDesires использует эти зависимости внутри
+  useLumiCloudSyncRefresh(() => {
+    void loadDesires(true);
+  });
 
   const handleDesireClick = async (desire: Desire) => {
     // При клике на желание устанавливаем его "в фокусе" (если время до 23:00 и желание не выполнено)

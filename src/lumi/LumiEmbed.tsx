@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef } from 'react';
 import { I18nProvider } from './i18n';
 import LumiApp from './App';
 import { useApp } from '../context/AppContext';
@@ -7,7 +7,6 @@ import './index.css';
 
 export function LumiEmbed() {
   const { settings, updateSettings } = useApp();
-  const [syncKey, setSyncKey] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
@@ -34,12 +33,6 @@ export function LumiEmbed() {
     };
   }, []);
 
-  useEffect(() => {
-    const onSynced = () => setSyncKey((k) => k + 1);
-    window.addEventListener('tili-lumi-cloud-sync', onSynced);
-    return () => window.removeEventListener('tili-lumi-cloud-sync', onSynced);
-  }, []);
-
   const onLocaleChange = useCallback(
     (next: Locale) => {
       void updateSettings({ locale: next });
@@ -50,7 +43,7 @@ export function LumiEmbed() {
   return (
     <div className="lumi-root" ref={rootRef}>
       <I18nProvider locale={settings.locale} onLocaleChange={onLocaleChange}>
-        <LumiApp key={syncKey} />
+        <LumiApp />
       </I18nProvider>
     </div>
   );

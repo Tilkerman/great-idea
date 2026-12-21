@@ -8,6 +8,7 @@ import type { Desire } from '../../types';
 import { formatStatValue } from '../../utils/formatStats';
 import { getActivityIndicator, compareWithAverage } from '../../utils/activityIndicators';
 import ActivityCalendarModal from '../ActivityCalendar/ActivityCalendarModal';
+import { useLumiCloudSyncRefresh } from '../../useLumiCloudSyncRefresh';
 
 interface StatisticsPageProps {
   onBack: () => void;
@@ -36,12 +37,8 @@ export default function StatisticsPage({ onBack, onDesireClick }: StatisticsPage
   const [activityCalendarOpen, setActivityCalendarOpen] = useState(false);
   const [selectedDesireForCalendar, setSelectedDesireForCalendar] = useState<{ id: string; title: string } | null>(null);
 
-  useEffect(() => {
-    loadStatistics();
-  }, []);
-
-  const loadStatistics = async () => {
-    setIsLoading(true);
+  const loadStatistics = async (silent = false) => {
+    if (!silent) setIsLoading(true);
     try {
       // Получаем только активные желания (не удаленные и не выполненные)
       const allDesires = await desireService.getAllDesires(false);
@@ -118,6 +115,13 @@ export default function StatisticsPage({ onBack, onDesireClick }: StatisticsPage
       setIsLoading(false);
     }
   };
+
+  useEffect(() => {
+    void loadStatistics();
+  }, []);
+  useLumiCloudSyncRefresh(() => {
+    void loadStatistics(true);
+  });
 
   // Вычисляем среднюю активность по всем желаниям для сравнения
   const averageActivityAll = useMemo(() => {

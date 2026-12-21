@@ -5,6 +5,7 @@ import './LifeWheel.css';
 import { useI18n } from '../../i18n';
 import mandalaSvg from '../../assets/mandala.svg';
 import { LumiBrand } from '../Header/LumiBrand';
+import { useLumiCloudSyncRefresh } from '../../useLumiCloudSyncRefresh';
 
 const AREAS: LifeArea[] = ['health', 'love', 'growth', 'family', 'home', 'work', 'hobby', 'finance'];
 
@@ -68,6 +69,9 @@ export default function LifeWheel({
   useEffect(() => {
     load();
   }, []);
+  useLumiCloudSyncRefresh(() => {
+    void load();
+  });
 
   // SVG geometry
   // Делаем viewBox больше, чтобы подписи вокруг колеса не обрезались.

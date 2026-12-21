@@ -167,3 +167,69 @@ for (const layout of ['desktop', 'mobile browser', 'iPhone Home']) {
     }
   });
 }
+
+test('Cloud sync keeps the open wish on screen and refreshes its title', { timeout: 45_000 }, async () => {
+  const browser = await engine.launch({ executablePath: engine.executablePath() });
+  try {
+    const { defaultBrowserType: _browserType, ...iphone } = devices['iPhone SE'];
+    const context = await browser.newContext(iphone);
+    await context.route('**/*', (route) =>
+      new URL(route.request().url()).origin === url.origin ? route.continue() : route.abort(),
+    );
+    await context.addInitScript(() => {
+      localStorage.setItem('tili-onboarding-desktop-done', '1');
+      localStorage.setItem('tili-onboarding-mobile-done', '1');
+      Object.defineProperty(navigator, 'standalone', { get: () => true });
+    });
+
+    const page = await context.newPage();
+    page.setDefaultTimeout(7_000);
+    await page.goto(url.href);
+    const root = page.locator('.lumi-root');
+    await page.locator('.bottom-nav__item--growth').click();
+    for (const selector of ['.welcome-button', '.intro-go']) {
+      await root.locator(selector).click();
+    }
+
+    await page.locator('.bottom-nav__item--add').click();
+    await root.locator('#title').fill('Stay in this wish');
+    await root.locator('.submit-button').click();
+    await root.locator('.area-picker-item').last().click();
+    const header = root.locator('.desire-detail-screen .settings-topbar');
+    await header.waitFor();
+    assert.match(await header.innerText(), /Stay in this wish/);
+
+    await page.evaluate(async () => {
+      const db = await new Promise((resolve, reject) => {
+        const req = indexedDB.open('tili-lumi-desires');
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+      const desires = await new Promise((resolve, reject) => {
+        const tx = db.transaction('desires', 'readwrite');
+        const store = tx.objectStore('desires');
+        const all = store.getAll();
+        all.onsuccess = () => resolve(all.result);
+        all.onerror = () => reject(all.error);
+        tx.oncomplete = () => {};
+      });
+      const wish = desires.find((row) => row.title === 'Stay in this wish');
+      if (!wish) throw new Error('wish missing before sync');
+      wish.title = 'Wish after cloud sync';
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction('desires', 'readwrite');
+        tx.objectStore('desires').put(wish);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+      window.dispatchEvent(new Event('tili-lumi-cloud-sync'));
+    });
+
+    await header.getByText('Wish after cloud sync').waitFor();
+    assert.equal(await root.locator('.life-wheel-grid').count(), 0, 'Sync must not throw the open wish back to the wheel');
+    assert.match(await header.innerText(), /Wish after cloud sync/);
+  } finally {
+    await browser.close();
+  }
+});
