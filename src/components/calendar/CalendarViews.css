@@ -1503,6 +1503,30 @@
   transition: height 0.45s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+.week-view__slot--drop-ok {
+  background: color-mix(in srgb, var(--accent, #6b8cae) 16%, transparent);
+}
+
+.week-view__slot--drop-bad {
+  background: color-mix(in srgb, #c45c5c 28%, transparent);
+}
+
+.task-drag-ghost {
+  position: fixed;
+  z-index: 1400;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.2);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0.96;
+}
+
 /* Телефоны: сетка в центре еле заметна; часы слева и шапка дней — как были */
 @media (max-width: 1023px) {
   .week-view__time-col {

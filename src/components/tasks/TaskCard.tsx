@@ -5,6 +5,8 @@ import { useI18n } from '../../i18n/useI18n';
 import './TaskCard.css';
 
 const HOLD_MS = 260;
+const DRAG_HOLD_MS = 400;
+const DRAG_SLOP = 8;
 const AXIS_X = 10;
 const AXIS_Y = 12;
 
@@ -58,6 +60,18 @@ interface TaskCardProps {
   showDesc?: boolean;
   /** Свайп вправо — завершить; влево — вернуть (если уже завершено). */
   swipeComplete?: boolean;
+  /** Удержание на месте начинает перенос в другой час. */
+  dragEnabled?: boolean;
+  dragSource?: boolean;
+  onDragArm?: (payload: {
+    pointerId: number;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    offsetX: number;
+    offsetY: number;
+  }) => void;
 }
 
 export function TaskCard({
@@ -73,6 +87,9 @@ export function TaskCard({
   showTitle = true,
   showDesc: showDescProp = true,
   swipeComplete = false,
+  dragEnabled = false,
+  dragSource = false,
+  onDragArm,
 }: TaskCardProps) {
   const { t } = useI18n();
   const meta = CATEGORY_META[task.category];
@@ -89,14 +106,18 @@ export function TaskCard({
 
   const cardRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id: number; x: number; y: number } | null>(null);
+  const lastPointer = useRef<{ x: number; y: number } | null>(null);
   const armedRef = useRef(false);
   const dxRef = useRef(0);
   const skipClick = useRef(false);
   const doneRef = useRef(false);
   const holdTimer = useRef<number | null>(null);
+  const dragHoldTimer = useRef<number | null>(null);
+  const dragArmedRef = useRef(false);
   const finishTimer = useRef<number | null>(null);
   const lockedRef = useRef<'none' | 'h' | 'v'>('none');
   const [armed, setArmed] = useState(false);
+  const [dragArmed, setDragArmed] = useState(false);
   const [dx, setDx] = useState(0);
   const [settle, setSettle] = useState<'none' | 'back' | 'out'>('none');
 
@@ -107,20 +128,52 @@ export function TaskCard({
     }
   };
 
+  const clearDragHold = () => {
+    if (dragHoldTimer.current !== null) {
+      window.clearTimeout(dragHoldTimer.current);
+      dragHoldTimer.current = null;
+    }
+  };
+
   const resetSwipe = () => {
     clearHold();
+    clearDragHold();
     if (finishTimer.current !== null) {
       window.clearTimeout(finishTimer.current);
       finishTimer.current = null;
     }
     drag.current = null;
     armedRef.current = false;
+    dragArmedRef.current = false;
     lockedRef.current = 'none';
     dxRef.current = 0;
     doneRef.current = false;
     setArmed(false);
+    setDragArmed(false);
     setDx(0);
     setSettle('none');
+  };
+
+  const armTaskDrag = (pointerId: number, x: number, y: number) => {
+    if (!dragEnabled || dragArmedRef.current || armedRef.current || doneRef.current) return;
+    const rect = cardRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    dragArmedRef.current = true;
+    skipClick.current = true;
+    clearHold();
+    clearDragHold();
+    setDragArmed(true);
+    clearTextSelection();
+    try { cardRef.current?.setPointerCapture(pointerId); } catch { /* ignore */ }
+    onDragArm?.({
+      pointerId,
+      x,
+      y,
+      width: rect.width,
+      height: rect.height,
+      offsetX: x - rect.left,
+      offsetY: y - rect.top,
+    });
   };
 
   const armSwipe = (pointerId: number) => {
@@ -152,19 +205,26 @@ export function TaskCard({
 
   useEffect(() => () => {
     clearHold();
+    clearDragHold();
     if (finishTimer.current !== null) window.clearTimeout(finishTimer.current);
   }, []);
 
   useEffect(() => {
     const el = cardRef.current;
-    if (!canSwipe || !el) return;
+    if ((!canSwipe && !dragEnabled) || !el) return;
     const onTouchMove = (e: TouchEvent) => {
       if (e.touches.length !== 1) return;
       const start = drag.current;
       if (!start) return;
+      if (dragArmedRef.current) {
+        e.preventDefault();
+        return;
+      }
       const touch = e.touches[0];
+      lastPointer.current = { x: touch.clientX, y: touch.clientY };
       const rawX = touch.clientX - start.x;
       const rawY = touch.clientY - start.y;
+      if (Math.abs(rawX) > DRAG_SLOP || Math.abs(rawY) > DRAG_SLOP) clearDragHold();
       if (lockedRef.current === 'v') return;
       if (!armedRef.current) {
         if (Math.abs(rawY) > AXIS_Y && Math.abs(rawY) >= Math.abs(rawX)) {
@@ -188,39 +248,59 @@ export function TaskCard({
     };
     el.addEventListener('touchmove', onTouchMove, { passive: false });
     return () => el.removeEventListener('touchmove', onTouchMove);
-  }, [canSwipe, canSwipeRestore]);
+  }, [canSwipe, canSwipeRestore, dragEnabled]);
 
   const onPointerDown = (e: ReactPointerEvent) => {
     const hit = e.target as HTMLElement | null;
     if (hit?.closest('button')) return;
     clearTextSelection();
-    if (!canSwipe || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (!canSwipe && !dragEnabled) return;
     e.stopPropagation();
     skipClick.current = false;
     armedRef.current = false;
+    dragArmedRef.current = false;
     lockedRef.current = 'none';
     doneRef.current = false;
     dxRef.current = 0;
     setArmed(false);
+    setDragArmed(false);
     setDx(0);
     setSettle('none');
     const id = e.pointerId;
-    drag.current = { id, x: e.clientX, y: e.clientY };
+    const startX = e.clientX;
+    const startY = e.clientY;
+    drag.current = { id, x: startX, y: startY };
+    lastPointer.current = { x: startX, y: startY };
     clearHold();
-    holdTimer.current = window.setTimeout(() => {
-      holdTimer.current = null;
-      if (!drag.current || drag.current.id !== id) return;
-      if (lockedRef.current === 'v') return;
-      armSwipe(id);
-    }, HOLD_MS);
+    clearDragHold();
+    if (dragEnabled) {
+      dragHoldTimer.current = window.setTimeout(() => {
+        dragHoldTimer.current = null;
+        if (!drag.current || drag.current.id !== id) return;
+        if (lockedRef.current === 'v' || armedRef.current) return;
+        const point = lastPointer.current ?? { x: startX, y: startY };
+        armTaskDrag(id, point.x, point.y);
+      }, DRAG_HOLD_MS);
+    } else if (canSwipe) {
+      holdTimer.current = window.setTimeout(() => {
+        holdTimer.current = null;
+        if (!drag.current || drag.current.id !== id) return;
+        if (lockedRef.current === 'v') return;
+        armSwipe(id);
+      }, HOLD_MS);
+    }
   };
 
   const onPointerMove = (e: ReactPointerEvent) => {
     const start = drag.current;
     if (!start || start.id !== e.pointerId) return;
+    if (dragArmedRef.current) return;
     if (e.pointerType === 'touch') return;
+    lastPointer.current = { x: e.clientX, y: e.clientY };
     const rawX = e.clientX - start.x;
     const rawY = e.clientY - start.y;
+    if (Math.abs(rawX) > DRAG_SLOP || Math.abs(rawY) > DRAG_SLOP) clearDragHold();
     if (lockedRef.current === 'v') return;
     if (!armedRef.current) {
       if (Math.abs(rawY) > AXIS_Y && Math.abs(rawY) >= Math.abs(rawX)) {
@@ -241,6 +321,15 @@ export function TaskCard({
   const onPointerUp = (e: ReactPointerEvent) => {
     const start = drag.current;
     if (!start || start.id !== e.pointerId) return;
+    if (dragArmedRef.current) {
+      e.stopPropagation();
+      skipClick.current = true;
+      drag.current = null;
+      dragArmedRef.current = false;
+      clearDragHold();
+      setDragArmed(false);
+      return;
+    }
     if (armedRef.current) e.stopPropagation();
     const width = cardRef.current?.offsetWidth ?? 0;
     const pulled = dxRef.current;
@@ -312,6 +401,8 @@ export function TaskCard({
         hasMarks && 'task-card--has-marks',
         canSwipe && 'task-card--swipeable',
         armed && 'task-card--armed',
+        (dragArmed || dragSource) && 'task-card--drag-armed',
+        dragSource && 'task-card--drag-source',
         (armed || dx !== 0) && settle === 'none' && 'task-card--swiping',
         settle === 'back' && 'task-card--swipe-back',
         settle === 'out' && 'task-card--swipe-out',

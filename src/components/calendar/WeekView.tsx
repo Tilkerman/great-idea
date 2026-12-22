@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MutableRefObject, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { useApp } from '../../context/AppContext';
 import { useI18n } from '../../i18n/useI18n';
 import { WEEK_TIME_COL_WIDTH } from '../../constants/weekLayout';
 import { getWeekZoomMetrics, WEEK_ZOOM_ADD_MIN, WEEK_ZOOM_BADGE_MIN, WEEK_ZOOM_DELETE_MIN, WEEK_ZOOM_DESC_MIN, WEEK_ZOOM_TITLE_MIN, WEEK_ZOOM_TITLE_ONLY_MAX, WEEK_ZOOM_WEEKDAY_FULL_MIN, weekZoomAtLeast, weekZoomPercent } from '../../constants/weekZoom';
 import { applyLiveWeekPinch, type WeekPinchLive } from '../../utils/weekPinchLive';
 import { HourSlot } from '../tasks/HourSlot';
+import { CATEGORY_META } from '../../constants/categories';
+import { useWeekTaskDrag } from '../../hooks/useWeekTaskDrag';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import {
   addDays,
@@ -52,7 +55,7 @@ export function WeekView({
 }) {
   const {
     focusDate, tasks, settings, weekZoom, zoom, setEditingTask, setSheetOpen,
-    requestDelete, gridClipboard, setGridClipboard, pasteGridClipboard, upsertTask,
+    requestDelete, gridClipboard, setGridClipboard, pasteGridClipboard, upsertTask, placeTask,
   } = useApp();
   const { t, taskWord, weekdays, weekdaysShort, locale, monthsGen, dateTag } = useI18n();
   const { isDesktopLayout } = useLayoutMode();
@@ -102,6 +105,14 @@ export function WeekView({
   /** На телефоне полоска «+» в неполном часе с ~20%; на десктопе/Mac — сразу, даже на всей неделе */
   const showSlotAdd = isDesktopLayout || weekZoomAtLeast(weekZoom, WEEK_ZOOM_ADD_MIN);
   const swipeComplete = !pick;
+  const dragEnabled = !pick && !pinching;
+  const { armDrag, draggingId, hover, ghost } = useWeekTaskDrag({
+    enabled: dragEnabled,
+    pinching,
+    tasks,
+    scrollerRef: gridScrollRef,
+    placeTask,
+  });
   const titlesOnly = !isDesktopLayout
     && showSlotTitle && zoomPct <= Math.round(WEEK_ZOOM_TITLE_ONLY_MAX * 100);
   const showSlotDesc = weekZoomAtLeast(weekZoom, WEEK_ZOOM_DESC_MIN);
@@ -582,7 +593,17 @@ export function WeekView({
                   const key = `${toLocalDateString(day)}-${h}`;
                   const slotTasks = tasksBySlot.get(key) ?? [];
                   return (
-                    <div key={h} className="week-view__slot">
+                    <div
+                      key={h}
+                      className={[
+                        'week-view__slot',
+                        hover?.dateStr === toLocalDateString(day) && hover.hour === h
+                          ? (hover.ok ? 'week-view__slot--drop-ok' : 'week-view__slot--drop-bad')
+                          : '',
+                      ].filter(Boolean).join(' ')}
+                      data-drop-date={toLocalDateString(day)}
+                      data-drop-hour={h}
+                    >
                       <HourSlot
                         day={day}
                         hour={h}
@@ -597,6 +618,9 @@ export function WeekView({
                         onTaskComplete={completeTask}
                         onTaskRestore={restoreTask}
                         swipeComplete={swipeComplete}
+                        dragEnabled={dragEnabled}
+                        draggingId={draggingId}
+                        onTaskDragArm={(task, payload) => armDrag({ task, ...payload })}
                         showDelete={showSlotDelete && !pick}
                         showBadge={showSlotBadge}
                         showTitle={showSlotTitle}
@@ -729,6 +753,22 @@ export function WeekView({
           onCancel={() => setPendingPaste(null)}
           onConfirm={() => { void confirmPendingPaste(); }}
         />
+      )}
+      {ghost && createPortal(
+        <div
+          className="task-drag-ghost"
+          style={{
+            left: ghost.left,
+            top: ghost.top,
+            width: ghost.width,
+            height: ghost.height,
+            background: CATEGORY_META[ghost.task.category].bg,
+            color: CATEGORY_META[ghost.task.category].text,
+          }}
+        >
+          {ghost.task.title}
+        </div>,
+        document.body,
       )}
     </div>
   );

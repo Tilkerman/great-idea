@@ -16,6 +16,17 @@ interface HourSlotProps {
   onTaskRestore?: (task: Task) => void;
   showDelete?: boolean;
   swipeComplete?: boolean;
+  dragEnabled?: boolean;
+  draggingId?: string | null;
+  onTaskDragArm?: (task: Task, payload: {
+    pointerId: number;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    offsetX: number;
+    offsetY: number;
+  }) => void;
   showBadge?: boolean;
   showTitle?: boolean;
   showDesc?: boolean;
@@ -32,6 +43,9 @@ export function HourSlot({
   onTaskDelete,
   showDelete = true,
   swipeComplete = false,
+  dragEnabled = false,
+  draggingId = null,
+  onTaskDragArm,
   onTaskComplete,
   onTaskRestore,
   showBadge = true,
@@ -85,6 +99,9 @@ export function HourSlot({
             onComplete={onTaskComplete ? () => onTaskComplete(task) : undefined}
             onRestore={onTaskRestore ? () => onTaskRestore(task) : undefined}
             swipeComplete={swipeComplete}
+            dragEnabled={dragEnabled}
+            dragSource={draggingId === task.id}
+            onDragArm={onTaskDragArm ? (payload) => onTaskDragArm(task, payload) : undefined}
             showBadge={showBadge}
             showTitle={showTitle}
             showDesc={showDesc}

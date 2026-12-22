@@ -26,8 +26,19 @@
 }
 
 .task-card--armed,
-.task-card--swiping {
+.task-card--swiping,
+.task-card--drag-armed {
   touch-action: none;
+}
+
+.task-card--drag-armed {
+  z-index: 3;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+  transform: scale(1.03);
+}
+
+.task-card--drag-source {
+  opacity: 0.35;
 }
 
 .task-card--armed {
