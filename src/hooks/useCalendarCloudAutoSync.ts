@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import type { UserSession } from '../types';
 import { commitSyncedTasks, getAllTasks } from '../db';
-import { isCloudAccountEnabled } from '../utils/accountApi';
+import { isCloudAccountEnabled, runCloudFetchThatCanOutlivePage } from '../utils/accountApi';
 import {
   clearCloudDataDirty,
   consumePendingCalendarUpload,
@@ -11,7 +11,7 @@ import {
   readCloudDirtyVersion,
   writeCloudDataOwner,
 } from '../utils/cloudSyncPending';
-import { decideCloudBootstrap, mergeCalendarChanges, recoverUnsentCalendarTasks } from '../utils/cloudSyncPolicy';
+import { calendarLocalAhead, decideCloudBootstrap, mergeCalendarChanges, recoverUnsentCalendarTasks } from '../utils/cloudSyncPolicy';
 import { collapseHourTitleClones } from '../utils/dedupeHourClones';
 import {
   pullCalendarFromCloud,
@@ -27,8 +27,21 @@ const PULL_INTERVAL_MS = 25_000;
 
 let schedulePushRef: (() => void) | null = null;
 
+function persistCalendarDirtyFromSession() {
+  try {
+    const raw = localStorage.getItem('tili-session');
+    if (!raw) return;
+    const session = JSON.parse(raw) as { isGuest?: boolean; email?: string; emailVerified?: boolean };
+    if (session.isGuest || !session.email || session.emailVerified !== true) return;
+    markCloudDataDirty('calendar', session.email);
+  } catch {
+    /* private mode */
+  }
+}
+
 /** Call after any local calendar task mutation (cloud account). */
 export function notifyCalendarCloudDirty() {
+  persistCalendarDirtyFromSession();
   schedulePushRef?.();
 }
 
@@ -40,6 +53,7 @@ export function useCalendarCloudAutoSync(session: UserSession, refreshTasks: () 
   const active = cloudSyncActive(session);
   const accountEmail = (session.email ?? '').trim().toLowerCase();
   const pushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flushAgain = useRef(false);
   const busyAccount = useRef('');
   const activeAccount = useRef(active ? accountEmail : '');
   activeAccount.current = active ? accountEmail : '';
@@ -66,7 +80,7 @@ export function useCalendarCloudAutoSync(session: UserSession, refreshTasks: () 
         && readCalendarSyncRevision(accountEmail) === localRevision;
       const unchanged = () => sameBase() && readCloudDirtyVersion('calendar', accountEmail) === dirtyVersion;
       if (!unchanged()) return;
-      const action = decideCloudBootstrap({
+      let action = decideCloudBootstrap({
         accountEmail,
         localOwnerEmail,
         pendingUpload: peekPendingCalendarUpload(accountEmail),
@@ -75,8 +89,15 @@ export function useCalendarCloudAutoSync(session: UserSession, refreshTasks: () 
         localRevision,
         remoteRevision: remote.revision,
       });
-
       const base = readCalendarBaseIds(localRevision, accountEmail);
+      const sameAccount = localOwnerEmail.trim().toLowerCase() === accountEmail;
+      if (
+        sameAccount
+        && (action === 'idle' || action === 'apply-remote')
+        && calendarLocalAhead(remote.snapshot, localTasks, base)
+      ) {
+        action = 'merge-and-push';
+      }
       const recovered = action === 'idle' && recovering
         ? recoverUnsentCalendarTasks(remote.snapshot, localTasks, base) : null;
       if (action === 'idle' && !recovered) {
@@ -112,6 +133,12 @@ export function useCalendarCloudAutoSync(session: UserSession, refreshTasks: () 
       console.warn('[calendar-sync] reconcile failed', err);
     } finally {
       if (busyAccount.current === accountEmail) busyAccount.current = '';
+      const again = flushAgain.current;
+      flushAgain.current = false;
+      if (again && isCurrentAccount()) {
+        void runCloudFetchThatCanOutlivePage(() => reconcile());
+        return;
+      }
       if (retry && isCurrentAccount() && !pushTimer.current) {
         pushTimer.current = setTimeout(() => {
           pushTimer.current = null;
@@ -158,21 +185,41 @@ export function useCalendarCloudAutoSync(session: UserSession, refreshTasks: () 
     return () => clearInterval(id);
   }, [active, reconcile]);
 
+  const flushNow = useCallback(() => {
+    if (!active) return;
+    if (pushTimer.current) {
+      clearTimeout(pushTimer.current);
+      pushTimer.current = null;
+    }
+    if (busyAccount.current === accountEmail) {
+      flushAgain.current = true;
+      return;
+    }
+    void runCloudFetchThatCanOutlivePage(() => reconcile());
+  }, [active, accountEmail, reconcile]);
+
   useEffect(() => {
     if (!active) return;
     const onResume = () => {
-      if (document.visibilityState === 'hidden') return;
+      if (document.visibilityState === 'hidden') {
+        flushNow();
+        return;
+      }
       void reconcile();
     };
     document.addEventListener('visibilitychange', onResume);
+    window.addEventListener('pagehide', flushNow);
+    window.addEventListener('freeze', flushNow);
     window.addEventListener('pageshow', onResume);
     window.addEventListener('focus', onResume);
     window.addEventListener('online', onResume);
     return () => {
       document.removeEventListener('visibilitychange', onResume);
+      window.removeEventListener('pagehide', flushNow);
+      window.removeEventListener('freeze', flushNow);
       window.removeEventListener('pageshow', onResume);
       window.removeEventListener('focus', onResume);
       window.removeEventListener('online', onResume);
     };
-  }, [active, reconcile]);
+  }, [active, flushNow, reconcile]);
 }

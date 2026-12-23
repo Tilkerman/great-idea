@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  calendarLocalAhead,
+  lumiLocalAhead,
   canPushLocalSnapshot,
   decideCloudBootstrap,
   mergeCalendarChanges,
@@ -155,6 +157,40 @@ test('merge keeps a locally created task that the server snapshot does not have'
   const merged = mergeTaskSnapshots(remote, local);
   assert.equal(merged.length, 2);
   assert.ok(merged.some((task) => task.id === 'b' && task.title === 'windows'));
+});
+
+test('a newer local completion is ahead of the server copy', () => {
+  const remote = [{
+    id: 'a', title: 'Morning', category: 'work', startAt: '1', endAt: '2',
+    status: 'active', important: false, reminderOffsetMinutes: null, order: 1,
+    createdAt: '2026-12-23T06:00:00.000Z', updatedAt: '2026-12-23T06:00:00.000Z',
+  }];
+  const local = [{ ...remote[0], status: 'completed', updatedAt: '2026-12-23T07:00:00.000Z' }];
+  assert.equal(calendarLocalAhead(remote, local), true);
+  assert.equal(calendarLocalAhead(local, remote), false);
+});
+
+test('a local deletion of a known task is ahead of the server copy', () => {
+  const remote = [{
+    id: 'gone', title: 'Morning', category: 'work', startAt: '1', endAt: '2',
+    status: 'active', important: false, reminderOffsetMinutes: null, order: 1,
+    createdAt: '2026-12-23T06:00:00.000Z', updatedAt: '2026-12-23T06:00:00.000Z',
+  }];
+  assert.equal(calendarLocalAhead(remote, [], new Set(['gone'])), true);
+  assert.equal(calendarLocalAhead(remote, [], null), false);
+});
+
+test('a completed wish without a newer stamp is still ahead of the server copy', () => {
+  const remote = {
+    desires: [{ id: 'w', title: 'Wish', createdAt: '2026-12-23T06:00:00.000Z', isCompleted: false }],
+    contacts: [], lifeAreas: [], feedbacks: [], actionItems: [],
+  };
+  const local = {
+    ...remote,
+    desires: [{ ...remote.desires[0], isCompleted: true, completedAt: '2026-12-23T07:00:00.000Z' }],
+  };
+  assert.equal(lumiLocalAhead(remote, local), true);
+  assert.equal(lumiLocalAhead(local, remote), false);
 });
 
 test('merge prefers the newer updatedAt for the same id', () => {

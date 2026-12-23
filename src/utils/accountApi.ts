@@ -77,8 +77,32 @@ function toSession(user: ApiUser): UserSession {
 }
 
 const API_TIMEOUT_MS = 8_000;
+const KEEPALIVE_BODY_LIMIT = 60_000;
+let keepCloudFetchAlive = 0;
+
+/** iPhone can close the page before a delayed upload finishes. */
+export function runCloudFetchThatCanOutlivePage<T>(work: () => Promise<T>): Promise<T> {
+  keepCloudFetchAlive += 1;
+  return work().finally(() => {
+    keepCloudFetchAlive = Math.max(0, keepCloudFetchAlive - 1);
+  });
+}
+
+function bodyByteLength(body: BodyInit | null | undefined): number {
+  if (typeof body === 'string') return body.length;
+  return 0;
+}
 
 async function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
+  const wantsKeepalive = keepCloudFetchAlive > 0 || Boolean(init.keepalive);
+  if (wantsKeepalive && bodyByteLength(init.body) <= KEEPALIVE_BODY_LIMIT) {
+    const { signal: _signal, ...rest } = init;
+    return fetch(url, { ...rest, keepalive: true });
+  }
+  if (wantsKeepalive) {
+    const { signal: _signal, ...rest } = init;
+    return fetch(url, rest);
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
   try {

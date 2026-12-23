@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 import type { UserSession } from '../types';
-import { isCloudAccountEnabled } from '../utils/accountApi';
+import { isCloudAccountEnabled, runCloudFetchThatCanOutlivePage } from '../utils/accountApi';
 import {
   dispatchLumiCloudSynced,
   registerLumiCloudDirtyNotifier,
@@ -14,7 +14,7 @@ import {
   readCloudDirtyVersion,
   writeCloudDataOwner,
 } from '../utils/cloudSyncPending';
-import { decideCloudBootstrap } from '../utils/cloudSyncPolicy';
+import { decideCloudBootstrap, lumiLocalAhead } from '../utils/cloudSyncPolicy';
 import {
   commitSyncedLumiSnapshot,
   mergeLumiSnapshots,
@@ -44,6 +44,7 @@ export function useLumiCloudAutoSync(session: UserSession) {
   const active = cloudSyncActive(session);
   const accountEmail = (session.email ?? '').trim().toLowerCase();
   const pushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flushAgain = useRef(false);
   const busyAccount = useRef('');
   const activeAccount = useRef(active ? accountEmail : '');
   activeAccount.current = active ? accountEmail : '';
@@ -69,7 +70,7 @@ export function useLumiCloudAutoSync(session: UserSession) {
         && readLumiSyncRevision(accountEmail) === localRevision;
       const unchanged = () => sameBase() && readCloudDirtyVersion('lumi', accountEmail) === dirtyVersion;
       if (!unchanged()) return;
-      const action = decideCloudBootstrap({
+      let action = decideCloudBootstrap({
         accountEmail,
         localOwnerEmail,
         pendingUpload: peekPendingLumiUpload(accountEmail),
@@ -78,6 +79,14 @@ export function useLumiCloudAutoSync(session: UserSession) {
         localRevision,
         remoteRevision: remote.revision,
       });
+      const sameAccount = localOwnerEmail.trim().toLowerCase() === accountEmail;
+      if (
+        sameAccount
+        && (action === 'idle' || action === 'apply-remote')
+        && lumiLocalAhead(remote.snapshot, local)
+      ) {
+        action = 'merge-and-push';
+      }
 
       if (action === 'idle') return;
       const snapshot = action === 'apply-remote' ? remote.snapshot
@@ -101,6 +110,10 @@ export function useLumiCloudAutoSync(session: UserSession) {
       console.warn('[lumi-sync] reconcile failed', err);
     } finally {
       if (busyAccount.current === accountEmail) busyAccount.current = '';
+      if (flushAgain.current && isCurrentAccount()) {
+        flushAgain.current = false;
+        void runCloudFetchThatCanOutlivePage(() => reconcile());
+      }
     }
   }, [active, accountEmail, isCurrentAccount]);
 
@@ -139,21 +152,41 @@ export function useLumiCloudAutoSync(session: UserSession) {
     return () => clearInterval(id);
   }, [active, reconcile]);
 
+  const flushNow = useCallback(() => {
+    if (!active) return;
+    if (pushTimer.current) {
+      clearTimeout(pushTimer.current);
+      pushTimer.current = null;
+    }
+    if (busyAccount.current === accountEmail) {
+      flushAgain.current = true;
+      return;
+    }
+    void runCloudFetchThatCanOutlivePage(() => reconcile());
+  }, [active, accountEmail, reconcile]);
+
   useEffect(() => {
     if (!active) return;
     const onResume = () => {
-      if (document.visibilityState === 'hidden') return;
+      if (document.visibilityState === 'hidden') {
+        flushNow();
+        return;
+      }
       void reconcile();
     };
     document.addEventListener('visibilitychange', onResume);
+    window.addEventListener('pagehide', flushNow);
+    window.addEventListener('freeze', flushNow);
     window.addEventListener('pageshow', onResume);
     window.addEventListener('focus', onResume);
     window.addEventListener('online', onResume);
     return () => {
       document.removeEventListener('visibilitychange', onResume);
+      window.removeEventListener('pagehide', flushNow);
+      window.removeEventListener('freeze', flushNow);
       window.removeEventListener('pageshow', onResume);
       window.removeEventListener('focus', onResume);
       window.removeEventListener('online', onResume);
     };
-  }, [active, reconcile]);
+  }, [active, flushNow, reconcile]);
 }
