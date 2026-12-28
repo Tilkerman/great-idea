@@ -22,8 +22,9 @@ import {
   writeCalendarSyncRevision,
 } from '../utils/calendarSync';
 
-const PUSH_DEBOUNCE_MS = 2_500;
-const PULL_INTERVAL_MS = 25_000;
+const PUSH_DEBOUNCE_MS = 300;
+const PULL_INTERVAL_MS = 8_000;
+const RETRY_MS = 1_200;
 
 let schedulePushRef: (() => void) | null = null;
 
@@ -54,6 +55,7 @@ export function useCalendarCloudAutoSync(session: UserSession, refreshTasks: () 
   const accountEmail = (session.email ?? '').trim().toLowerCase();
   const pushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const flushAgain = useRef(false);
+  const retryLeft = useRef(0);
   const busyAccount = useRef('');
   const activeAccount = useRef(active ? accountEmail : '');
   activeAccount.current = active ? accountEmail : '';
@@ -68,6 +70,9 @@ export function useCalendarCloudAutoSync(session: UserSession, refreshTasks: () 
     if (busyAccount.current === accountEmail) return;
     busyAccount.current = accountEmail;
     let retry = false;
+    const askAgain = () => {
+      flushAgain.current = true;
+    };
     try {
       const remote = await pullCalendarFromCloud(accountEmail);
       if (!remote || !isCurrentAccount()) return;
@@ -79,7 +84,10 @@ export function useCalendarCloudAutoSync(session: UserSession, refreshTasks: () 
         && readCloudDataOwner('calendar') === localOwnerEmail
         && readCalendarSyncRevision(accountEmail) === localRevision;
       const unchanged = () => sameBase() && readCloudDirtyVersion('calendar', accountEmail) === dirtyVersion;
-      if (!unchanged()) return;
+      if (!unchanged()) {
+        askAgain();
+        return;
+      }
       let action = decideCloudBootstrap({
         accountEmail,
         localOwnerEmail,
@@ -116,34 +124,54 @@ export function useCalendarCloudAutoSync(session: UserSession, refreshTasks: () 
           return;
         }
         revision = result.revision;
+        const before = new Map(localTasks.map((task) => [task.id, task.updatedAt || task.createdAt || '']));
+        const latest = await getAllTasks();
+        const editedWhileSending = latest.some((task) => {
+          const stamp = task.updatedAt || task.createdAt || '';
+          const prev = before.get(task.id);
+          return prev == null || stamp > prev;
+        });
+        if (editedWhileSending) {
+          markCloudDataDirty('calendar', accountEmail);
+          askAgain();
+        }
       }
       const committed = await commitSyncedTasks(snapshot, localTasks, uploaded ? sameBase : unchanged, uploaded);
       if (!committed || !isCurrentAccount()) return;
       writeCalendarBaseIds(revision, accountEmail, snapshot);
       writeCalendarSyncRevision(revision, accountEmail);
       writeCloudDataOwner('calendar', accountEmail);
-      if (committed.changed) {
+      if (committed.changed || flushAgain.current) {
         markCloudDataDirty('calendar', accountEmail);
         retry = true;
       }
       else clearCloudDataDirty('calendar', accountEmail, dirtyVersion);
+      window.dispatchEvent(new Event('tili-calendar-cloud-pushed'));
       consumePendingCalendarUpload(accountEmail);
       await refreshTasks();
     } catch (err) {
       console.warn('[calendar-sync] reconcile failed', err);
+      if (retryLeft.current > 0) {
+        retryLeft.current -= 1;
+        askAgain();
+      } else {
+        retry = true;
+      }
     } finally {
       if (busyAccount.current === accountEmail) busyAccount.current = '';
       const again = flushAgain.current;
       flushAgain.current = false;
       if (again && isCurrentAccount()) {
+        retryLeft.current = Math.max(retryLeft.current, 2);
         void runCloudFetchThatCanOutlivePage(() => reconcile());
         return;
       }
+      retryLeft.current = 0;
       if (retry && isCurrentAccount() && !pushTimer.current) {
         pushTimer.current = setTimeout(() => {
           pushTimer.current = null;
           void reconcile();
-        }, PUSH_DEBOUNCE_MS);
+        }, RETRY_MS);
       }
     }
   }, [active, accountEmail, isCurrentAccount, refreshTasks, recovering]);

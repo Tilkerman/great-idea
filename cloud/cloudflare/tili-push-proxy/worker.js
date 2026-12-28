@@ -71,14 +71,6 @@ async function fetchYandexPush(request) {
   return yandexResponse(res);
 }
 
-async function yandexPost(body) {
-  return fetch(YANDEX_PUSH, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-}
-
 async function rememberDevice(env, deviceId, owner) {
   if (!env.PUSH_DEVICES || !deviceId || !owner) return;
   await env.PUSH_DEVICES.put(`device:${deviceId}`, owner);
@@ -92,24 +84,6 @@ async function rememberDevice(env, deviceId, owner) {
   if (!Array.isArray(ids)) ids = [];
   if (!ids.includes(deviceId)) ids.push(deviceId);
   await env.PUSH_DEVICES.put(key, JSON.stringify(ids.slice(-12)));
-}
-
-async function fanOutReminders(env, sourceId, owner, reminders) {
-  if (!env.PUSH_DEVICES || !owner || !Array.isArray(reminders)) return;
-  let ids = [];
-  try {
-    ids = JSON.parse(await env.PUSH_DEVICES.get(`owner:${owner}`) || '[]');
-  } catch {
-    ids = [];
-  }
-  if (!Array.isArray(ids)) return;
-  await Promise.all(ids.filter((id) => id && id !== sourceId).map((id) => yandexPost({
-    action: 'reminders',
-    deviceId: id,
-    owner,
-    reminders,
-    replace: true,
-  }).catch(() => null)));
 }
 
 async function handlePushPost(request, env) {
@@ -130,9 +104,6 @@ async function handlePushPost(request, env) {
   });
   if (action === 'subscribe' || action === 'reminders') {
     await rememberDevice(env, deviceId, owner);
-  }
-  if (action === 'reminders') {
-    await fanOutReminders(env, deviceId, owner, body.reminders);
   }
   return yandexResponse(upstream);
 }

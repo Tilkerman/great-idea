@@ -247,17 +247,16 @@ export function TaskSheet() {
       return;
     }
     if (updated.reminderOffsetMinutes != null) {
-      void enablePushFromGesture().then(async (push) => {
-        if (
-          push === 'granted'
-          || push === 'granted-no-cloud'
-          || push === 'granted-no-push'
-          || push === 'granted-no-network'
-        ) {
-          await updateSettings({ notificationsEnabled: true });
-        }
-        await refreshCloudReminders(settings.locale);
-      });
+      const push = await enablePushFromGesture();
+      if (
+        push === 'granted'
+        || push === 'granted-no-cloud'
+        || push === 'granted-no-push'
+        || push === 'granted-no-network'
+      ) {
+        await updateSettings({ notificationsEnabled: true });
+      }
+      await refreshCloudReminders(settings.locale);
     }
     close();
   };

@@ -1,5 +1,12 @@
 const webpush = require('web-push');
 const { S3Client, GetObjectCommand, PutObjectCommand } = require('@aws-sdk/client-s3');
+const {
+  isLumiDaily,
+  ownerOf,
+  applyDeviceReminders,
+  unionOwnerTaskReminders,
+  stripDueTaskReminders,
+} = require('./reminderLogic');
 
 const ALLOWED_ORIGINS = new Set([
   'https://tili.su',
@@ -91,26 +98,111 @@ function configureVapid() {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-function isLumiDaily(row) {
-  return row && (row.kind === 'lumi-daily' || row.id === 'lumi-daily');
-}
-
 function nextLumiFireAt(fireAt, now) {
   let t = Number(fireAt) || now;
   while (t <= now) t += DAY_MS;
   return t;
 }
 
+function reminderPayload(row) {
+  const lumi = isLumiDaily(row);
+  return JSON.stringify({
+    title: row.title,
+    body: row.body,
+    tag: lumi ? 'lumi-daily' : `task-${row.id}`,
+    taskId: lumi ? '' : row.id,
+    open: lumi ? 'lumi' : 'task',
+  });
+}
+
+async function sendToDevice(devices, device, row) {
+  if (!device?.subscription) return 'skip';
+  try {
+    await webpush.sendNotification(device.subscription, reminderPayload(row), {
+      TTL: 86400,
+      urgency: 'high',
+    });
+    return 'sent';
+  } catch (err) {
+    if (err.statusCode === 404 || err.statusCode === 410) {
+      delete devices[device.deviceId];
+      return 'gone';
+    }
+    return 'fail';
+  }
+}
+
 async function sendDue(devices) {
   if (!configureVapid()) return { sent: 0, error: 'no-vapid' };
   const now = Date.now();
   let sent = 0;
+  const owners = new Set();
   for (const device of Object.values(devices)) {
-    if (!device.subscription) continue;
+    const owner = ownerOf(device);
+    if (owner) owners.add(owner);
+  }
+
+  for (const owner of owners) {
+    const union = unionOwnerTaskReminders(devices, owner);
+    const due = union.filter((row) => Number(row.fireAt) <= now);
+    const retry = [];
+    const sentIds = new Set();
+    for (const row of due) {
+      let delivered = false;
+      let failed = false;
+      for (const device of Object.values(devices)) {
+        if (!device || ownerOf(device) !== owner || !device.subscription) continue;
+        const result = await sendToDevice(devices, device, row);
+        if (result === 'sent') {
+          sent += 1;
+          delivered = true;
+        } else if (result === 'fail') {
+          failed = true;
+        }
+      }
+      if (delivered) sentIds.add(row.id);
+      else if (failed) retry.push({ ...row, fireAt: now + 60_000 });
+    }
+    for (const device of Object.values(devices)) {
+      if (!device || ownerOf(device) !== owner) continue;
+      const kept = stripDueTaskReminders(device.reminders, sentIds, now);
+      const retryIds = new Set(retry.map((row) => row.id));
+      device.reminders = kept.filter((row) => !retryIds.has(row.id)).concat(
+        retry.filter((row) => !(kept.some((item) => item.id === row.id))),
+      );
+    }
+  }
+
+  for (const device of Object.values(devices)) {
+    if (!device?.subscription) continue;
+    if (ownerOf(device)) {
+      const next = [];
+      for (const row of device.reminders || []) {
+        if (!isLumiDaily(row)) {
+          next.push(row);
+          continue;
+        }
+        if (Number(row.fireAt) > now) {
+          next.push(row);
+          continue;
+        }
+        const result = await sendToDevice(devices, device, row);
+        if (result === 'sent') sent += 1;
+        if (result === 'gone') break;
+        next.push({
+          ...row,
+          kind: 'lumi-daily',
+          fireAt: result === 'fail' ? now + 60_000 : nextLumiFireAt(row.fireAt, now),
+        });
+      }
+      if (devices[device.deviceId]) device.reminders = next;
+      continue;
+    }
+
     const due = [];
     const next = [];
     for (const row of device.reminders || []) {
-      if (row.fireAt > now) {
+      if (Number(row.fireAt) > now) {
         next.push(row);
         continue;
       }
@@ -121,24 +213,11 @@ async function sendDue(devices) {
     }
     device.reminders = next;
     for (const row of due) {
-      const lumi = isLumiDaily(row);
-      try {
-        await webpush.sendNotification(
-          device.subscription,
-          JSON.stringify({
-            title: row.title,
-            body: row.body,
-            tag: lumi ? 'lumi-daily' : `task-${row.id}`,
-            taskId: lumi ? '' : row.id,
-            open: lumi ? 'lumi' : 'task',
-          }),
-        );
-        sent += 1;
-      } catch (err) {
-        if (err.statusCode === 404 || err.statusCode === 410) {
-          delete devices[device.deviceId];
-          break;
-        }
+      const result = await sendToDevice(devices, device, row);
+      if (result === 'sent') sent += 1;
+      if (result === 'gone') break;
+      if (result === 'fail') {
+        device.reminders.push({ ...row, fireAt: now + 60_000 });
       }
     }
   }
@@ -196,27 +275,10 @@ module.exports.handler = async function (event) {
     if (!deviceId) return reply(400, { ok: false, error: 'no-device' });
     const prev = devices[deviceId] || { deviceId, subscription: null, reminders: [] };
     const incoming = Array.isArray(body.reminders) ? body.reminders : [];
-    const incomingIds = new Set(incoming.map((row) => row && row.id).filter(Boolean));
-    const now = Date.now();
-    const keepDue = (prev.reminders || []).filter((row) => {
-      if (!row || !row.id || incomingIds.has(row.id)) return false;
-      if (isLumiDaily(row)) return false;
-      return Number(row.fireAt) <= now;
-    });
-    prev.reminders = incoming.concat(keepDue);
+    prev.reminders = applyDeviceReminders(prev.reminders, incoming, Date.now());
     const owner = String(body.owner || prev.owner || '').trim().toLowerCase();
     if (owner) prev.owner = owner;
     devices[deviceId] = prev;
-    if (owner) {
-      const tasks = prev.reminders.filter((row) => row && !isLumiDaily(row));
-      for (const device of Object.values(devices)) {
-        if (!device || device.deviceId === deviceId) continue;
-        if (String(device.owner || '').toLowerCase() !== owner) continue;
-        if (!device.subscription) continue;
-        const lumi = (device.reminders || []).filter(isLumiDaily);
-        device.reminders = tasks.concat(lumi);
-      }
-    }
     await saveDevices(devices);
     return reply(200, { ok: true, count: prev.reminders.length });
   }

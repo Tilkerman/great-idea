@@ -26,8 +26,8 @@ import {
   type LumiSnapshot,
 } from '../utils/lumiSync';
 
-const PUSH_DEBOUNCE_MS = 2_500;
-const PULL_INTERVAL_MS = 25_000;
+const PUSH_DEBOUNCE_MS = 300;
+const PULL_INTERVAL_MS = 8_000;
 
 function cloudSyncActive(session: UserSession): boolean {
   return isCloudAccountEnabled() && !session.isGuest && session.emailVerified === true;
@@ -69,7 +69,10 @@ export function useLumiCloudAutoSync(session: UserSession) {
         && readCloudDataOwner('lumi') === localOwnerEmail
         && readLumiSyncRevision(accountEmail) === localRevision;
       const unchanged = () => sameBase() && readCloudDirtyVersion('lumi', accountEmail) === dirtyVersion;
-      if (!unchanged()) return;
+      if (!unchanged()) {
+        flushAgain.current = true;
+        return;
+      }
       let action = decideCloudBootstrap({
         accountEmail,
         localOwnerEmail,

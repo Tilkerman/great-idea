@@ -159,6 +159,25 @@ test('merge keeps a locally created task that the server snapshot does not have'
   assert.ok(merged.some((task) => task.id === 'b' && task.title === 'windows'));
 });
 
+test('a task that exists only on this phone is ahead of the server copy', () => {
+  const remote = [{
+    id: 'a', title: 'Morning', category: 'work', startAt: '1', endAt: '2',
+    status: 'active', important: false, reminderOffsetMinutes: null, order: 1,
+    createdAt: '2026-12-27T18:00:00.000Z', updatedAt: '2026-12-27T18:00:00.000Z',
+  }];
+  const local = [
+    remote[0],
+    {
+      id: 'galina', title: 'к галине', category: 'personal', startAt: '3', endAt: '4',
+      status: 'active', important: false, reminderOffsetMinutes: null, order: 1,
+      createdAt: '2026-12-27T19:00:00.000Z', updatedAt: '2026-12-27T19:00:00.000Z',
+    },
+  ];
+  assert.equal(calendarLocalAhead(remote, local), true);
+  const merged = mergeCalendarChanges(remote, local, new Set(['a']));
+  assert.ok(merged.some((task) => task.id === 'galina'));
+});
+
 test('a newer local completion is ahead of the server copy', () => {
   const remote = [{
     id: 'a', title: 'Morning', category: 'work', startAt: '1', endAt: '2',

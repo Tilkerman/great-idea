@@ -54,6 +54,7 @@ export function useTaskReminders() {
       if (!cloudPushConfigured()) return;
       void refreshCloudReminders(settings.locale);
     };
+    const onCalendarPushed = () => flushReminders();
 
     const syncCloud = () => {
       if (cancelled || !cloudPushConfigured()) return;
@@ -73,6 +74,8 @@ export function useTaskReminders() {
     document.addEventListener('visibilitychange', syncCloud);
     window.addEventListener('pageshow', syncCloud);
     window.addEventListener('pagehide', onHide);
+    window.addEventListener('freeze', onHide);
+    window.addEventListener('tili-calendar-cloud-pushed', onCalendarPushed);
     const onTap = () => {
       document.removeEventListener('pointerdown', onTap, true);
       syncCloud();
@@ -86,6 +89,8 @@ export function useTaskReminders() {
       document.removeEventListener('visibilitychange', syncCloud);
       window.removeEventListener('pageshow', syncCloud);
       window.removeEventListener('pagehide', onHide);
+      window.removeEventListener('freeze', onHide);
+      window.removeEventListener('tili-calendar-cloud-pushed', onCalendarPushed);
       document.removeEventListener('pointerdown', onTap, true);
       for (const id of timers) window.clearTimeout(id);
     };
